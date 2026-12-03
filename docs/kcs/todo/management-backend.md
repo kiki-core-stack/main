@@ -11,13 +11,9 @@
   - 對象是自己時，會略過個人頁改密碼要求的目前密碼與驗證，並撤銷包含目前工作階段在內的所有工作階段，前端顯示成功後直接被導回登入頁。改為回欄位錯誤，請使用者改到個人安全性頁（前端配合見 `admin-frontend.md`）。
   - 寫入改用 pack 的 `resetAuthPassword`，取代手寫的 `revokeAllAuthSessionsAround` 加 `recordAuthEvent`。
 - [ ] 禁止停用或刪除自己的三種寫法統一：delete 回 `common.conflict`、`enabled.patch` 回 `cannotDisableSelf` 欄位錯誤、put 不報錯而直接把 `enabled` 改回 true（回成功但沒有停用）。put 改成與 patch 相同，delete 改用語意明確的錯誤；可在 `libs/admin/auth.ts` 放 `assertNotSelf` 共用。
-
-## 服務商
-
-- [ ] 決定服務商密鑰是否只寫：pack 的 provider `config` 是 `s.mixed()`，列表原樣回傳 SMTP 密碼與 SMS API key，只有 `*.provider.list` 的管理員就能取得第三方憑證，前端編輯表單也直接預填。若改為只寫：列表不回傳密鑰欄位，PUT 留空時保留原值，`cacheKey` 以合併後的 config 計算；需要 pack schema 與前端表單一起改。
-- [ ] `cacheKey` 的計算移到 pack 後（見 `pack.md`），刪掉 `{email,sms}/provider/index.post.ts`、`[id]/index.put.ts` 的四份 `cryptoMd5(...)`。
+- [ ] 決定 Admin 刪除方式：`admin/[id]/index.delete.ts` 是硬刪，有刪除權限的管理員刪掉有操作紀錄的帳號後，`AdminLog.admin` 與各 model 的 `createdByAdmin`／`editedByAdmin` populate 變 null，日誌與列表的操作者空白、稽核看不出是誰。選項：只提供停用，或 log 存帳號快照後保留硬刪。不要對 IP 存取政策的 `targets.principalIds` 做 `$pull`，陣列被拉空會讓 compile 丟出「Empty principal IDs」。順序另改為先撤銷 session 與刪 principal setting 再刪帳號，避免 Redis 在中間失敗時殘留的 session 無法從 UI 重試清除。
+  - 一併決定所有 model 的 `createdByAdmin`／`editedByAdmin` 是否改存帳號快照（例如 `{ _id, account }`），不只 log：帳務類紀錄更需要在刪除管理員後仍看得出操作者（下游 usagi 的 `merchant.balance_transactions` 目前只存 `createdByAdmin` ref）。選「只提供停用」時不需要快照。
 
 ## 簡化
 
-- [ ] `email/provider`、`email/sender-identity`、`sms/provider`、`platform/ip-access-policy` 的 `[id]/enabled.patch.ts` 都是先 find 再 `assertUpdateSuccess`，改用 pack 既有但沒人用的 `assertUpdateOneByRouteId` 一次查詢；`z.object({ enabled: z.boolean() })` 放進 `common-zod-schemas`。admin 的 `enabled.patch` 要範圍檢查，維持現狀。
-- [ ] email 與 sms provider 的 CRUD 路由只差 model、variants 與權限 key；做完上面兩項後每檔約 10 行，維持各自的檔案，不做路由工廠。要再合併的話只抽 `jsonSchemaShape` 與「code 不可變」檢查到 `libs/provider.ts`。
+- [ ] `globals/libs/update.ts` 的 `notModifiedInputShape` 搬進 pack 的 `hono-backend/libs/api`，其他 backend 不用再複製。`globals/libs/get-list-query.ts` 的 `parseGetListQuery` 與 `globals/libs/{model,response}.ts` 的 `paginateModelData`／`paginateModelDataWithApiResponse` 目前只有 management-backend 使用，等第二個需要列表 API 的 backend 出現時再一起搬進 pack 的 `hono-backend/libs`。

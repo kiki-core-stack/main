@@ -1,6 +1,6 @@
 # KCS 待辦
 
-各 repo 自己的待辦：[pack](pack.md)、[management-backend](management-backend.md)、[admin-frontend](admin-frontend.md)、[ops-workers-ts](ops-workers-ts.md)。本頁放跨 repo 或不屬於單一 repo 的項目。
+各 repo 自己的待辦：[management-backend](management-backend.md)、[admin-frontend](admin-frontend.md)。本頁放跨 repo 或不屬於單一 repo 的項目。
 
 ## 以工具取代提示：lint、檢查腳本與驗證證據
 
@@ -34,6 +34,19 @@
 - [ ] 把 Playwright 與 API 測試流程做成可重跑的驗證（`main/workspace/api-tests` 為起點）。
 - [ ] 形式驗證（TLA+ 等）只考慮並行邏輯（工作階段換發與全部踢除的競態等），優先度最低。
 
+## 刪除被引用的資料
+
+- [ ] 把刪除被引用資料的判斷寫進 KCS 文件，讓上游與下游照同一套做：
+  - 會被非同步流程選用、被歷史紀錄引用的（email／sms provider 這類）：不提供刪除，只能停用。紀錄的 ref 永遠有效、改名自動反映，也沒有刪除與使用中的競態；停用後已在執行的 job 仍可能用到它，與停用一樣接受最終生效。不採軟刪除（與停用重複、每個查詢都要過濾）或快照加硬刪（紀錄 schema 與舊資料都要改）。
+  - 只被後台設定引用的（admin role 這類）：先 `exists` 再刪；毫秒級競態的後果只是 populate 濾掉失效 id，不處理。
+  - 底下掛工作紀錄或歷史資料的上層實體：依需求擋下刪除，或連帶把進行中的工作標成取消。
+  - 前端 populate 單一 ref 的畫面都要容許 null（ruakanri endpoint job、strayit cat-house job 的詳情都因此出錯過）。
+  - 不抽共用 helper：條件刪除只有幾行。
+
+## 服務商密鑰只寫
+
+- [ ] 見 [provider-secrets.md](provider-secrets.md)。
+
 ## Auth
 
 - [ ] 加入 Device Bound Session Credentials（DBSC），降低 cookie 被搬到其他機器後的可用時間。
@@ -42,9 +55,23 @@
   - 驗證：需在有 TPM 的 Windows Chrome／Edge 實機測試。
   - 不採用 IP／User-Agent 比對或瀏覽器指紋：都是用戶端可重放的資料，而正常使用者的 IP 會因行動網路、Wi-Fi、VPN 變動，誤判多且擋不住取得 cookie 的人。
 
+## 錯誤類別原則
+
+- [ ] 寫進 `main/workspace/KCS-RULES.md`。依「誰接、怎麼處理」分，不做萬用 code 類別，也不分成「provider 一種、其他一種」：
+  - 使用端走同一條處理路徑、依欄位決定行為：一個類別加欄位。例：`ProviderError`（`outcome`、`retryable`）、`AuthError`（`code`）、strayit `LiveStreamingPlayerError`（`canFallback`、`canRetry`）。
+  - 使用端在特定位置各自捕捉、轉成不同結果：一種錯誤一個類別；要多帶資料用子類別。例：`InsufficientBalanceError`、`IdempotencyKeyConflictError`、`AuthRateLimitError`。
+  - 不依實體或通道複製類別：呼叫端已知道自己操作的是哪個實體或通道。
+  - HTTP 回應層只用 `ApiError`／`FieldValidationApiError`；domain 錯誤由路由轉換，不在 domain 直接丟 `ApiError`（同一錯誤在不同路由要回不同 API 錯誤，例如 strayit 餵食回「毛毛幣不足」）。
+  - 位置：`libs/<domain>/errors/<kebab-name>-error.ts`，一檔一類別，類別名與檔名對應；`errors/` 不放 index 彙總，使用端直接引用檔案。
+
+## 帳本工廠
+
+- [ ] 見 [balance-ledger.md](balance-ledger.md)。
+
 ## 後端共用
 
-- [ ] SMS provider class 新增取得餘額或點數的方法，串上 management-backend 與 admin-frontend。
+- [ ] ops-workers-ts `modules/send-channel/` 改造後實際啟動驗證：publisher 依最早可領取時間等待與指數退避重排、change stream 非可恢復錯誤後重開、reconciler 收尾停在 Pending 的紀錄（job 遺失重新排入、job 已結束標 Failed）。
+- [ ] ops-workers-ts 抽共用定時工作 helper（放 `src/libs/`）：cron 觸發、前一輪未完成就略過、失敗記 log（停止中不記）、停止時停 cron 並等本輪結束。上游 `modules/send-channel/reconciler.ts` 是第一個使用者；下游已有同樣寫法的模組（strayit 的報表、關聯計數對帳、直播預覽圖、直播同步器）同步後改用。只抽這段機制，各模組的工作內容與鎖照舊。
 - [ ] Outbox event 傳遞改為 MongoDB Outbox → CDC → Kafka → BullMQ → Worker：CDC／Kafka 取代目前自行掃描、claim 與發布 outbox 的流程，BullMQ 保留工作排隊、執行、重試、延遲與排程。另立架構工作，不阻擋現有功能，不考慮舊資料。
 
 ## File／storage 與圖片
