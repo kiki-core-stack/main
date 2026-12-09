@@ -54,6 +54,13 @@
   - 範圍：做在 pack，所有 realm 共用；先開後台類 realm，再開前台。
   - 驗證：需在有 TPM 的 Windows Chrome／Edge 實機測試。
   - 不採用 IP／User-Agent 比對或瀏覽器指紋：都是用戶端可重放的資料，而正常使用者的 IP 會因行動網路、Wi-Fi、VPN 變動，誤判多且擋不住取得 cookie 的人。
+- [ ] Argon2 雜湊欄位（`registerMongooseSchemaArgon2HashFieldHandlers`）的寫入保護改為根治。
+  - 現況：只有 `save`／`create` 與非 pipeline、非 upsert 的 `updateOne`／`findOneAndUpdate` 能設定欄位並自動雜湊。更新文件與 operator 的欄位對照表須為普通物件。單筆更新仍允許 `$unset` 移除欄位。`insertMany`、`updateMany`、`replaceOne`、`findOneAndReplace`、pipeline 更新與 upsert 一律報錯，不論是否帶該欄位；`bulkWrite` 只放行不碰該欄位的非 pipeline、非 upsert 更新與刪除（strayit 註冊流程的 `UserModel.bulkWrite` 用到）。
+  - 原因：在 hook 逐一解析 MongoDB 寫入語法（update operator、聚合運算式、pipeline、bulkWrite）無法完整，補了一批還有下一批，且曾出現同一欄位有的入口雜湊、有的拒絕、有的漏檢。`Model.collection.*`、原生 driver、`$merge`／`$out` 本來就繞過 hook。
+  - init 以 `collMod` 為相關 collection 設定 `$jsonSchema`。必填雜湊欄位列入 `required` 以禁止移除，並以 `bsonType: "string"` 與涵蓋完整 Argon2id PHC 編碼（版本、成本參數、salt、摘要）的 `pattern` 驗證寫入結果。validator 能驗證儲存格式，實際雜湊仍由應用程式產生。之後有批次寫入需求時，再放寬對應入口。
+  - Strayit 的 `User.password` 與 CEPP 的 `User.emergencyPassword` 允許初始缺值。同步前須保留這些帳號的建立流程，另決定如何保證「設定後不能移除」。單靠最終文件的 `$jsonSchema` 無法區分從未設定與事後移除。
+  - 另一選項：hook 不再雜湊，呼叫端自行 `hashPasswordWithArgon2`，hook 與 validator 只檢查格式；可免去重試時重複雜湊、改到呼叫端物件等問題，但下游所有建立與改密碼處都要改。
+  - 下游 pack（strayit、cepp、usagi、ruakanri）各有一份 `libs/mongoose.ts`，同步時一併套用；目前下游對這些 model 沒有被鎖入口的用法。
 
 ## 錯誤類別原則
 
