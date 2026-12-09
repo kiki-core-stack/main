@@ -21,7 +21,6 @@ export interface ComposeConfig {
 }
 
 interface ComposeService {
-
     build?: {
         args?: Record<string, null | string>;
         context?: string;
@@ -39,7 +38,7 @@ const autoGeneratePlaceholder = '{{ AUTO_GENERATE }}';
 // Read literally by every loader inside single quotes; leaves out whitespace, quotes, `#`, `$`, `\` and commas (separators of rotated keys).
 const generatedValueCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!%&()*+-./:;<=>?@[]^_{|}~';
 
-// Compose runs with only these variables, so the shell's own variables cannot override the profile. SSH_AUTH_SOCK serves builds that fetch private dependencies and an ssh:// DOCKER_HOST.
+// SSH_AUTH_SOCK serves builds that fetch private dependencies and an ssh:// DOCKER_HOST.
 const passedEnvNames = [
     'DOCKER_CONFIG',
     'DOCKER_CONTEXT',
@@ -49,6 +48,25 @@ const passedEnvNames = [
     'SSH_AUTH_SOCK',
     'XDG_RUNTIME_DIR',
 ];
+
+/**
+ * Runs docker compose with only the variables in passedEnvNames, so the shell's own variables cannot override the profile.
+ * An env bound on top is merged into them.
+ */
+export const compose = execa({
+    env: Object.fromEntries(passedEnvNames.flatMap((name) => {
+        const value = process.env[name];
+        return value
+            ? [
+                [
+                    name,
+                    value,
+                ],
+            ]
+            : [];
+    })),
+    extendEnv: false,
+});
 
 /**
  * Checks profiles/<name>/.env against its .env.example and the resolved compose stack, after replacing each
@@ -112,23 +130,6 @@ export function composeArgs(name: string) {
         '--env-file',
         getProfilePaths(name).envPath.value,
     ];
-}
-
-/**
- * The environment to run compose with, with `extendEnv: false`.
- */
-export function composeEnv() {
-    return Object.fromEntries(passedEnvNames.flatMap((name) => {
-        const value = process.env[name];
-        return value
-            ? [
-                [
-                    name,
-                    value,
-                ],
-            ]
-            : [];
-    }));
 }
 
 // Replaces each placeholder value with a random one once, so the generated value then stays as is.
@@ -230,10 +231,8 @@ async function runComposeConfig(name: string, args: string[]) {
         failed,
         stderr,
         stdout,
-    } = await execa({
+    } = await compose({
         cwd: paths.main.dir.value,
-        env: composeEnv(),
-        extendEnv: false,
         reject: false,
         stdin: 'ignore',
     })`docker compose ${composeArgs(name)} config ${args}`;

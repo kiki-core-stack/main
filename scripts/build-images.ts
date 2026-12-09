@@ -7,8 +7,12 @@ import {
 } from 'node:os';
 
 import { Command } from '@commander-js/extra-typings';
-import { checkbox } from '@inquirer/prompts';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import {
+    assertCanSelect,
+    selectItems,
+} from '@kikiutils/scripts-kit/prompt';
+import { requireCommand } from '@kikiutils/scripts-kit/system';
 import { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import { objectEntries } from 'ts-extras';
@@ -19,8 +23,8 @@ import {
 } from './constants/build';
 import {
     checkProfile,
+    compose,
     composeArgs,
-    composeEnv,
 } from './libs/profile';
 
 const maxParallel = 8;
@@ -33,18 +37,6 @@ const program = new Command()
     .option('-u, --up', 'start the built services afterwards; with every service, also remove orphaned containers')
     .option('--profile <name>', 'the profile under profiles/', 'production')
     .parse();
-
-// The temporary agent's socket replaces SSH_AUTH_SOCK, which composeEnv passes on otherwise.
-function compose(sshAuthSocket?: string) {
-    return execa({
-        env: {
-            ...composeEnv(),
-            ...sshAuthSocket ? { SSH_AUTH_SOCK: sshAuthSocket } : {},
-        },
-        extendEnv: false,
-        stdio: 'inherit',
-    });
-}
 
 // The phases in build order, with @remaining replaced by the services no other phase lists.
 function resolvePhases(buildableServices: string[]) {
@@ -67,21 +59,6 @@ function resolvePhases(buildableServices: string[]) {
     return phases.filter((phase) => phase.length);
 }
 
-async function selectServices(names: string[], all: boolean | undefined, orderedServices: string[]) {
-    if (all) return orderedServices;
-    if (names.length) {
-        const unknown = names.filter((name) => !orderedServices.includes(name));
-        if (unknown.length) throw new Error(`Unknown services: ${unknown.join(', ')}; choose from ${orderedServices.join(', ')}`);
-        return orderedServices.filter((service) => names.includes(service));
-    }
-
-    return await checkbox({
-        choices: orderedServices.map((service) => ({ value: service })),
-        message: 'Services to build',
-        required: true,
-    });
-}
-
 // A temporary agent runs in the foreground as a child, so it ends with this script even when interrupted.
 async function startSshAgent(dir: Path) {
     const socketPath = dir.join('agent.sock');
@@ -93,7 +70,7 @@ async function startSshAgent(dir: Path) {
 
     try {
         for (let attempt = 0; !await socketPath.exists(); attempt++) {
-            if (attempt === 50 || exited) throw new Error('ssh-agent did not start; check that OpenSSH is installed');
+            if (attempt === 50 || exited) throw new Error('ssh-agent did not start');
             await Bun.sleep(100);
         }
 
@@ -114,22 +91,25 @@ async function startSshAgent(dir: Path) {
 }
 
 const [names] = program.processedArgs;
-const {
-    all,
-    profile,
-    pull,
-    up,
-} = program.opts();
+const options = program.opts();
 
-// Before the profile check, which may write generated values into the profile.
-if (all && names.length) throw new Error('Pass either -a or service names, not both');
-if (!all && !names.length && !process.stdin.isTTY) throw new Error('No terminal to ask on; pass -a or service names');
+assertCanSelect(options.all, names, 'Services to build');
+if (!process.env.SSH_AUTH_SOCK) requireCommand('ssh-agent', 'install the OpenSSH client, or set SSH_AUTH_SOCK to a running agent');
 
-const { config } = await checkProfile(profile);
-logger.info(`Profile ${profile} OK`);
+const { config } = await checkProfile(options.profile);
+logger.info(`Profile ${options.profile} OK`);
 const buildableServices = objectEntries(config.services).flatMap(([name, service]) => service.build ? [name] : []);
+// Otherwise nothing selected would count as every service selected, and -u would remove orphaned containers.
+if (!buildableServices.length) throw new Error('No service in the compose files has a build section');
 const phases = resolvePhases(buildableServices);
-const selected = await selectServices(names, all, phases.flat());
+const selected = await selectItems({
+    all: options.all,
+    choices: phases.flat(),
+    names,
+    message: 'Services to build',
+    required: true,
+});
+
 const allSelected = selected.length === buildableServices.length;
 
 const agentDir = process.env.SSH_AUTH_SOCK ? undefined : await Path.mkdtemp(new Path(tmpdir(), 'build-images-'));
@@ -141,7 +121,11 @@ try {
         const services = phase.filter((service) => selected.includes(service));
         if (!services.length) continue;
         logger.info(`Building ${services.join(' ')}...`);
-        await compose(agent?.socketPath.value)`docker compose ${composeArgs(profile)} --parallel ${parallel} build ${pull ? ['--pull'] : []} ${services}`;
+        // The temporary agent's socket replaces the SSH_AUTH_SOCK that compose passes on otherwise.
+        await compose({
+            env: agent ? { SSH_AUTH_SOCK: agent.socketPath.value } : {},
+            stdio: 'inherit',
+        })`docker compose ${composeArgs(options.profile)} --parallel ${parallel} build ${options.pull ? ['--pull'] : []} ${services}`;
     }
 } finally {
     agent?.stop();
@@ -149,8 +133,8 @@ try {
 }
 
 logger.success(`Built ${selected.join(' ')}`);
-if (up) {
+if (options.up) {
     // Orphans are removed only with every service, as the others still run their previous containers.
-    await compose()`docker compose ${composeArgs(profile)} up -d ${allSelected ? ['--remove-orphans'] : selected}`;
+    await compose({ stdio: 'inherit' })`docker compose ${composeArgs(options.profile)} up -d ${allSelected ? ['--remove-orphans'] : selected}`;
     logger.success('Started the built services');
 }

@@ -1,10 +1,15 @@
 // Usage: scripts/kit/run.sh scripts/dev.ts [start] [-a] [SERVICE...] | stop [-a] [SERVICE...] | gateway COMPOSE_ARGS...
 
 import { connect } from 'node:net';
+import { sep } from 'node:path';
 
 import { Command } from '@commander-js/extra-typings';
-import { checkbox } from '@inquirer/prompts';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import {
+    assertCanSelect,
+    selectItems,
+} from '@kikiutils/scripts-kit/prompt';
+import { requireCommand } from '@kikiutils/scripts-kit/system';
 import { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import {
@@ -16,7 +21,7 @@ import * as paths from './constants/paths';
 import type { ComposeConfig } from './libs/profile';
 import {
     checkProfile,
-    composeEnv,
+    compose,
     getProfilePaths,
     renderDevelopmentProfile,
 } from './libs/profile';
@@ -38,18 +43,12 @@ const program = new Command()
     .description('Runs the dev servers of the services under repos/ in tmux, behind the dev gateway. Without -a or service names, a prompt offers every service, all checked.')
     .enablePositionalOptions();
 
-// Before the profile is read, so a wrong invocation changes nothing.
-function assertSelectable(names: string[], all: boolean | undefined) {
-    if (all && names.length) throw new Error('Pass either -a or service names, not both');
-    if (!all && !names.length && !process.stdin.isTTY) throw new Error('No terminal to ask on; pass -a or service names');
-}
-
 // Repositories under repos/ with a dev server, keyed by compose service name; dependencies are limited to them.
 function collectDevServices(config: ComposeConfig) {
     const services = new Map<string, DevService>();
     for (const [name, service] of objectEntries(config.services)) {
         const context = service.build?.context;
-        if (!context || paths.main.reposDir.relative(context).value.startsWith('..')) continue;
+        if (!context?.startsWith(`${paths.main.reposDir.value}${sep}`)) continue;
         const port = service.environment?.SERVER_PORT ?? service.environment?.DEV_SERVER_PORT;
         services.set(
             name,
@@ -63,23 +62,6 @@ function collectDevServices(config: ComposeConfig) {
 
     for (const service of services.values()) service.dependencies = service.dependencies.filter((name) => services.has(name));
     return services;
-}
-
-function gatewayCompose() {
-    return execa({
-        env: composeEnv(),
-        extendEnv: false,
-        stdio: 'inherit',
-    });
-}
-
-function gatewayComposeArgs() {
-    return [
-        '--env-file',
-        getProfilePaths('development').envPath.value,
-        '-f',
-        gatewayComposePath.value,
-    ];
 }
 
 async function isPortOpen(port: number) {
@@ -105,7 +87,6 @@ async function isSessionRunning(session: string) {
     return !(await execa({ reject: false })`tmux has-session -t ${`=${session}`}`).failed;
 }
 
-// The session name each repository's tmux-run-dev.sh starts; undefined when the script or the line is missing.
 // Running tmux sessions of the dev servers, keyed by service name.
 async function listRunningSessions(services: Map<string, DevService>) {
     const sessions = new Map<string, string>();
@@ -117,34 +98,32 @@ async function listRunningSessions(services: Map<string, DevService>) {
     return sessions;
 }
 
+// The session name each repository's tmux-run-dev.sh starts; undefined when the script or the line is missing.
 async function readSessionName(service: DevService) {
     if (!await service.scriptPath.isFile()) return;
     return (await service.scriptPath.readFile('utf8')).match(sessionNamePattern)?.[2];
 }
 
-async function selectServices(names: string[], all: boolean | undefined, choices: string[], message: string) {
-    // A prompt without choices throws.
-    if (all || !choices.length) return choices;
-    if (names.length) {
-        const unknown = names.filter((name) => !choices.includes(name));
-        if (unknown.length) throw new Error(`Unknown services: ${unknown.join(', ')}; choose from ${choices.join(', ') || 'none'}`);
-        return choices.filter((name) => names.includes(name));
-    }
-
-    return await checkbox({
-        choices: choices.map((name) => ({
-            checked: true,
-            value: name,
-        })),
-        message,
-    });
+async function runGatewayCompose(args: string[]) {
+    await compose({ stdio: 'inherit' })`docker compose --env-file ${getProfilePaths('development').envPath.value} -f ${gatewayComposePath.value} ${args}`;
 }
 
 async function start(names: string[], all: boolean | undefined) {
-    assertSelectable(names, all);
+    assertCanSelect(all, names, 'Services to start');
+    requireCommand('tmux', 'install tmux');
     const services = collectDevServices(await renderDevelopmentProfile());
-    const selected = await selectServices(names, all, [...services.keys()], 'Services to start');
-    await gatewayCompose()`docker compose ${gatewayComposeArgs()} up -d`;
+    const selected = await selectItems({
+        all,
+        choices: [...services.keys()],
+        names,
+        checked: true,
+        message: 'Services to start',
+    });
+
+    await runGatewayCompose([
+        'up',
+        '-d',
+    ]);
 
     // depends_on orders only the selected services; one left out is neither started nor waited for. Memoized, so a service several others depend on starts once; resolves to false when skipped, which leaves no port to wait for.
     const starts = new Map<string, Promise<boolean>>();
@@ -197,11 +176,19 @@ async function start(names: string[], all: boolean | undefined) {
 }
 
 async function stop(names: string[], all: boolean | undefined) {
-    assertSelectable(names, all);
+    assertCanSelect(all, names, 'Services to stop');
+    requireCommand('tmux', 'install tmux');
     const { config } = await checkProfile('development');
     const services = collectDevServices(config);
     const running = await listRunningSessions(services);
-    const selected = await selectServices(names, all, [...running.keys()], 'Services to stop');
+    const selected = await selectItems({
+        all,
+        choices: [...running.keys()],
+        names,
+        checked: true,
+        message: 'Services to stop',
+    });
+
     await Promise.all(selected.map(async (name) => {
         const session = running.get(name)!;
         const { port } = services.get(name)!;
@@ -215,7 +202,7 @@ async function stop(names: string[], all: boolean | undefined) {
     }));
 
     // Only when no dev server is left, as the others still route through it; listed again, as one may have started meanwhile.
-    if (!(await listRunningSessions(services)).size) await gatewayCompose()`docker compose ${gatewayComposeArgs()} down`;
+    if (!(await listRunningSessions(services)).size) await runGatewayCompose(['down']);
     logger.success(`Stopped ${selected.join(' ') || 'nothing'}`);
 }
 
@@ -260,8 +247,6 @@ program
     .allowUnknownOption()
     .passThroughOptions()
     .helpOption(false)
-    .action(async (args) => {
-        await gatewayCompose()`docker compose ${gatewayComposeArgs()} ${args}`;
-    });
+    .action(async (args) => await runGatewayCompose(args));
 
 await program.parseAsync();

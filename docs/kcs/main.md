@@ -47,7 +47,8 @@ flowchart LR
 
 `profiles/<環境>/.env` 放該環境所有的值。哪個服務用哪些值、用什麼名稱只寫在 compose（開發另加 `dev.compose.yaml`），不設預設值。image 不含 env 檔。
 
-- `scripts/profile.mjs check <環境>` 檢查 profile 並填入 `{{ AUTO_GENERATE }}`；`render` 產生各 repo 的 `.env.development.local`（不要手改）。
+- `scripts/kit/run.sh scripts/profile.ts check [環境...]` 檢查 profile 並填入 `{{ AUTO_GENERATE }}`（不帶環境時檢查所有已有 `.env` 的）；`render` 產生各 repo 的 `.env.development.local`（不要手改）；`use <環境>` 把 main 的 `.env` 連到該 profile，部署機器之後在 main 直接用 `docker compose`（含原生補全；不含 `dev.compose.yaml`，開發機改用 `dev.sh`）。
+- `bunfig.toml` 關閉 Bun 自動載入 `.env`：連結的 profile 含機密，腳本自行讀 profile。
 - 只屬於某個服務的值以服務名稱為前綴，compose 再改成服務自己的名稱。
 - 新增設定：在服務的 compose 加上對應，並在兩個 `.env.example` 加上 key。
 - 前端 build 時就要的值放 `build.args`，只放本來就公開的值（會留在建置機器的 build cache）。秘密：執行時用 compose secret；build 期間用 `build.secrets` 搭配 `RUN --mount=type=secret`；靜態前端不放秘密。
@@ -56,13 +57,13 @@ flowchart LR
 
 1. 準備 MongoDB（需 replica set，transaction 用）、Redis 相容服務（需支援 RESP3）與 S3 相容的檔案儲存（可用 infra-services）。檔案儲存要先建立 `<PROJECT_NAME>-<ENVIRONMENT>-public` 與 `-private` 兩個 bucket，公開 bucket 只開放匿名讀取 `files/*`；infra-services 的 `rustfs-init` 會自動建立，共用的 RustFS 見下方「在共用 RustFS 建立專案」。
 2. 複製 `profiles/development/.env.example` 為 `.env` 並填入各值，把服務 repo clone 到 `repos/` 後執行 `install-all-dependencies.sh`。
-3. `tmux-run-all-dev.sh` 啟動 dev gateway，再依序啟動 ws.io-server、ops-workers-ts、management-backend、admin-frontend（management-backend 啟動時連線 ws.io-server 並執行系統初始化；前端需等後端起來才能產生檔案）。
+3. `dev.sh` 啟動 dev gateway 與勾選的 dev server（tmux）；被依賴的服務也有勾選時，等它的 port 可連線才啟動，依賴取自 compose 的 `depends_on`，只在開發時才有的依賴寫在 `dev.compose.yaml`（admin-frontend 啟動時要從 management-backend 產生檔案）。`dev.sh stop` 停止 dev server，全部停止時一併停 dev gateway。
 
-dev gateway（`stacks/gateway/dev`，由 `dev-gateway.sh` 操作）跟正式 gateway 用同一套 nginx 設定，只是上游換成 host 上的各 dev server。`FILE_STORAGE_S3_ENDPOINT` 的主機名稱以 host 的 DNS 解析，不讀 `/etc/hosts`。
+dev gateway（`stacks/gateway/dev`，其他操作用 `dev.sh gateway <compose 參數>`）跟正式 gateway 用同一套 nginx 設定，只是上游換成 host 上的各 dev server。`FILE_STORAGE_S3_ENDPOINT` 的主機名稱以 host 的 DNS 解析，不讀 `/etc/hosts`。
 
-pack 推上遠端後，執行 `node update-pack-sha.mjs` 把 `repos/*` 的 pack 依賴改為 `PACK_GIT_REF` 對應的 commit，再執行 `install-all-dependencies.sh`。`PACK_GIT_REF` 讀自開發 profile。
+pack 推上遠端後，執行 `update-pack-sha.sh` 把 `repos/*` 的 pack 依賴改為 `PACK_GIT_REF` 對應的 commit，再執行 `install-all-dependencies.sh`。`PACK_GIT_REF` 讀自開發 profile。
 
-`scripts/check-all-repos.sh` 會對 `repos/*`、pack、pack-rs 執行自動修正（會改檔）與型別檢查；Shell 腳本規範見 `scripts/RULES.md`。
+`check-all-repos.sh` 會對 main、pack、pack-rs 與 `repos/*` 執行自動修正（會改檔，`--no-fix` 只檢查）與型別檢查。腳本規範見 `scripts/kit/RULES.md`：邏輯寫在 `scripts/*.ts`，頂層 `.sh` 只是轉接。
 
 ### 在共用 RustFS 建立專案
 
@@ -133,4 +134,5 @@ EOF
 - gateway（`stacks/gateway/prod`）把 `/api` 轉給 management-backend、`/ws.io` 轉給 ws.io-server、`/files` 轉給檔案儲存的公開 bucket、其餘給 admin-frontend 的靜態檔；私有 bucket 只由後端存取；它經 infra-services 的 `file-storage` network 連到 RustFS，不加入資料庫所在的 network，所以 infra-services 要先啟動。`/api/internal/*` 只供服務之間呼叫，gateway 一律回 404。gateway 只綁 `127.0.0.1`，對外由 host 的反向代理轉入。
 - 掛載進服務的 host 目錄與 named volume 由 `volume-permissions` 在服務啟動前建立並設為服務使用者（`10001:nogroup`）擁有；新增服務時一併加進 `volume-permissions`。
 - 系統初始化（pack `initializeSystem`）只由 management-backend 執行，它的 healthcheck 在初始化完成、開始回應後才通過；其他連線資料庫的服務一律在 compose 加上 `depends_on: management-backend: condition: service_healthy`，不逐一判斷是否依賴初始化結果。
-- `docker-build-and-run.sh` 先檢查正式 profile，再建置並啟動；建置時以 SSH agent（`SSH_KEY_PATH`）取得私有 git 依賴。其他 compose 操作用 `./compose.sh <環境> <參數>`。
+- 每台機器先 `scripts/kit/run.sh scripts/profile.ts use <環境>` 一次，之後 up、down、logs、pull、push 直接在 main 用 `docker compose`。
+- `build-images.sh` 先檢查 profile，再依 `scripts/constants/build.ts` 分批建置（同批共用 layer 快取、限制同時建置數量）；私有 git 依賴走 `SSH_AUTH_SOCK` 的 agent，沒有時暫時起一個並載入 `SSH_KEY_PATH`。`-u` 建置後啟動。

@@ -2,6 +2,7 @@
 
 import { Command } from '@commander-js/extra-typings';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import { getErrorMessage } from '@kikiutils/shared/general';
 
 import * as paths from './constants/paths';
 import {
@@ -33,7 +34,7 @@ async function check(names: string[]) {
             await checkProfile(name);
             logger.info(`Profile ${name} OK`);
         } catch (error) {
-            logger.error(error instanceof Error ? error.message : String(error));
+            logger.error(getErrorMessage(error));
             failedNames.push(name);
         }
     }

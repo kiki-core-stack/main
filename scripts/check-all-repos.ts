@@ -35,10 +35,15 @@ interface Target extends Repo {
 const concurrency = 4;
 const excerptMaxLines = 40;
 const excerptTailLines = 15;
+// Repositories next to main in the KCS workspace, checked when cloned there.
+const siblingRepoNames = [
+    'pack',
+    'pack-rs',
+];
 
 const program = new Command()
-    .description('Runs the lint and the typecheck of main, pack, pack-rs and the repositories under repos/, or of the named ones, four at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.')
-    .argument('[repos...]', 'main, pack, pack-rs or directory names under repos/')
+    .description(`Runs the lint and the typecheck of main, ${siblingRepoNames.join(', ')} and the repositories under repos/, or of the named ones, ${concurrency} at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.`)
+    .argument('[repos...]', `main, ${siblingRepoNames.join(', ')} or directory names under repos/`)
     .option('--no-fix', 'check only, without changing files')
     .parse();
 
@@ -183,17 +188,8 @@ function excerpt(log: string) {
 
 async function findTargets(fix: boolean) {
     const repos: Repo[] = [mainRepo];
-
-    for (const [dir, name] of [
-        [
-            paths.main.packDir,
-            'pack',
-        ],
-        [
-            paths.main.packRsDir,
-            'pack-rs',
-        ],
-    ] as const) {
+    for (const name of siblingRepoNames) {
+        const dir = paths.main.dir.join('..', name);
         if (await dir.isDirectory()) {
             repos.push({
                 dir,
@@ -239,13 +235,13 @@ async function readFileContent(path: Path) {
 }
 
 const [names] = program.processedArgs;
-const { fix } = program.opts();
-const targets = selectRepos(await findTargets(fix), names);
+const options = program.opts();
+const targets = selectRepos(await findTargets(options.fix), names);
 const logDir = await Path.mkdtemp(new Path(tmpdir(), 'check-all-repos-'));
 const results = await Promise.all(targets.map(limitAsync(
     async (target: Target) => {
         const startedAt = performance.now();
-        const result = await checkTarget(target, fix, logDir);
+        const result = await checkTarget(target, options.fix, logDir);
         const duration = `${Math.round((performance.now() - startedAt) / 1000)}s`;
         if (result.failed.length) logger.error(`FAIL ${target.name}: ${result.failed.join(', ')} (${duration})`);
         else logger.success(`ok ${target.name} (${duration})`);
@@ -263,7 +259,7 @@ for (const index of failedIndexes) {
     logger.info(`--- ${name}: ${failed.join(', ')} ---\n${excerpt(log)}`);
 }
 
-if (fix) {
+if (options.fix) {
     const autofix = results.flatMap((result, index) => result.autofix.length ? [`${targets[index]!.name}\n${result.autofix.map((line) => `  ${line}`).join('\n')}`] : []);
     logger.info(`Autofix changes: ${autofix.length ? `\n${autofix.join('\n')}` : 'none'}`);
 }

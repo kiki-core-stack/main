@@ -40,6 +40,6 @@ export function selectRepos<T extends Repo>(repos: T[], names: string[]) {
     // A repeated name would run two jobs in the same checkout.
     names = [...new Set(names)];
     const unknown = names.filter((name) => !repos.some((repo) => repo.name === name));
-    if (unknown.length) throw new Error(`Unknown repositories: ${unknown.join(', ')}; choose from ${repos.map(({ name }) => name).join(', ')}.`);
+    if (unknown.length) throw new Error(`Unknown repositories: ${unknown.join(', ')}; choose from ${repos.map(({ name }) => name).join(', ')}`);
     return names.map((name) => repos.find((repo) => repo.name === name)!);
 }

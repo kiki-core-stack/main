@@ -2,7 +2,10 @@
 
 import { Command } from '@commander-js/extra-typings';
 import { logger } from '@kikiutils/scripts-kit/logger';
-import { attempt } from 'es-toolkit';
+import {
+    attempt,
+    isPlainObject,
+} from 'es-toolkit';
 import { execa } from 'execa';
 import {
     objectEntries,
@@ -72,17 +75,13 @@ async function commitRepo({ dir, name }: Repo) {
     logger.success(`Committed dependency upgrades in ${name}`);
 }
 
-function isRecord(value: unknown): value is UnknownRecord {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function normalizeCargoDependencies(table: unknown) {
-    if (!isRecord(table)) return;
+    if (!isPlainObject(table)) return;
     for (const section of cargoSections) {
-        const dependencies = table[section];
-        if (!isRecord(dependencies)) continue;
+        const dependencies: unknown = table[section];
+        if (!isPlainObject(dependencies)) continue;
         for (const [name, spec] of objectEntries(dependencies)) {
-            dependencies[name] = isRecord(spec)
+            dependencies[name] = isPlainObject(spec)
                 ? Object.fromEntries(objectEntries(spec).filter(([key]) => ![
                     'branch',
                     'rev',
@@ -106,13 +105,13 @@ function normalizeManifest(file: string, text: string) {
 
     const manifest = JSON.parse(text) as UnknownRecord;
     for (const section of packageJsonSections) manifest[section] = stripVersions(manifest[section]);
-    if (isRecord(manifest.pnpm)) manifest.pnpm.overrides = stripVersions(manifest.pnpm.overrides);
+    if (isPlainObject(manifest.pnpm)) manifest.pnpm.overrides = stripVersions(manifest.pnpm.overrides);
     if (typeof manifest.packageManager === 'string') manifest.packageManager = manifest.packageManager.split('@')[0];
     return manifest;
 }
 
 function stripVersions(section: unknown) {
-    return isRecord(section)
+    return isPlainObject(section)
         ? Object.fromEntries(objectKeys(section).map((name) => [
             name,
             null,
