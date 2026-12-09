@@ -6,6 +6,7 @@ import { execa } from 'execa';
 
 import * as paths from './constants/paths';
 import { runDependencyScripts } from './libs/dependencies';
+import { renderDevelopmentProfile } from './libs/profile';
 
 const cleanupDirectoryNames = [
     '.nitro',
@@ -37,6 +38,9 @@ function nameMatchArgs(names: string[]) {
         name,
     ]);
 }
+
+// Rendered first, as it checks the profile, so a profile error stops the run before anything is removed.
+await renderDevelopmentProfile();
 
 // Not main itself: without its bun.lock and node_modules this script cannot run again if a later step fails.
 logger.info('Removing dependency artifacts...');

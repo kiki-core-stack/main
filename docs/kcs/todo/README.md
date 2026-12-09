@@ -100,7 +100,23 @@
 
 ## 前端共用
 
+- [ ] nuxt-template PWA 的 prompt 更新模式：`layers/pwa/nuxt.config.ts` 的註解要有更新提示 UI 的 app 把 `registerType` 改成 `'prompt'`，但 `layers/pwa/app/service-worker/sw.ts` 無條件 `skipWaiting()`、也沒處理 `SKIP_WAITING` 訊息，只改設定的話新版本會在使用者按「重新整理」前就自行啟用。strayit 的 `sw.ts` 已有 `SKIP_WAITING` 處理；cepp、strayit 的 `runtime-caching.ts`、`shared/constants/cache.ts` 除 cache 名稱外相同，一併搬進 pwa layer，cache 名稱由 `siteName` 推出。影響所有 nuxt-template 下游，單獨同步。
+- [ ] nuxt-template image layer 加 IPX modifier 白名單：照 strayit frontend 的 `layers/image/server/middleware/ipx.ts`，擋掉帶任意參數繞過快取、浪費運算的請求；範本目前沒有這層防護。
 - [ ] 遠端 selector 共用元件：KCS 與 strayit 的 admin-frontend 有多個幾乎相同的遠端 selector（各約 55 行，載入、loading、已選資料合併），API、搜尋欄位、label、回傳 ID 或物件由使用端決定。先討論做法再動手：放在 KCS admin-frontend（非 pack），以及下游衍生的 selector 如何乾淨地改用共用元件、處理與上游的差異。
+
+## 下游共用骨架上移
+
+多個下游各自寫了大致相同的部分。先決定做法再動手；每項做完各自同步一次。
+
+- [ ] services-backend 的 main 部署骨架：4 個下游都有（compose stack、`docker-compose.yaml` include、`dev.compose.yaml`、profile 的 port／workers、log 目錄、gateway upstream 與 `/api/services`），專案名換掉後 cepp 與 usagi 的 stack 相同。KCS 沒有 services-backend repo，直接 include 會建置失敗；二選一：KCS main 放預設不 include 的 stack（下游加一行啟用），或由 init 腳本產生。
+- [ ] 對外 frontend 與 backend 骨架（strayit、cepp 大多相同）：main 的 stack 與 gateway template，frontend 的 API client 接線（`configure-api-client.ts`、`generate-files.ts`、`nuxt.config.ts` 的 pack 設定等）。先決定 repo 拓撲：開 KCS 層的 frontend repo，或只把 API client 抽進 pack `libs/api-client/`。
+- [ ] user realm 基底（cepp、strayit）：`PlatformScope` 的用戶值、config variant 與預設值、management-backend 的用戶安全性管理路由（6 個檔案相同）。各下游的用戶 scope 值不同，搬上來要改用上游保留的值（1000 以下）並遷移已存的 scope。
+- [ ] 裝置 agent 框架（strayit cat-house chip program、ruakanri endpoint control program）：程式端的 stdio frame、tokens、enrollment，伺服器端的 job／group model、token store、ws.io-server 的 lease 模組、admin-frontend 的 job terminal，不少檔案相同。需另外設計（新範本或共用 crate），可先搬完全相同的部分。
+
+只有 strayit 在用，等第二個專案用到再上移：
+
+- strayit pack：zod 的時間轉換、`libs/relation-counter.ts`。
+- strayit admin-frontend：`plugins/prevent-closing.ts`、複製並通知。
 
 ## 審查
 

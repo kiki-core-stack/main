@@ -1,18 +1,16 @@
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { execa } from 'execa';
 
-import { renderDevelopmentProfile } from './profile';
 import {
     listRepos,
     mainRepo,
 } from './repos';
 
 /**
- * Renders the development profile, which the repositories' dependency scripts read, then runs the named script in each
- * repository under repos/ that has one, and then in main. Stops at the first failure.
+ * Runs the named script in each repository under repos/ that has one, and then in main. Stops at the first failure. The
+ * scripts read .env.development.local, so render the development profile first.
  */
 export async function runDependencyScripts(scriptName: 'install-dependencies.sh' | 'upgrade-dependencies.sh', args: string[] = []) {
-    await renderDevelopmentProfile();
     // main last: its upgrade with -c removes the node_modules this script runs from.
     for (const { dir, name } of [
         ...await listRepos(),
