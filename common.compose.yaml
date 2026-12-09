@@ -16,7 +16,6 @@ services:
     build:
       args:
         <<: *common-build-args
-      # Private git dependencies are fetched through the SSH agent started by docker-build-and-run.sh.
       ssh:
         - default
     environment:

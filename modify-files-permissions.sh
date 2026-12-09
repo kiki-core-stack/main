@@ -11,7 +11,6 @@ cd "${SCRIPT_DIR}"
 # Entries use 'octal-mode:file-path', relative to this script.
 CUSTOM_FILE_PERMISSIONS=(
     # '700:tools/my-command'
-    '700:update-pack-sha.mjs'
 )
 
 # Paths relative to this script; a directory excludes its entire subtree. Git-ignored paths are always excluded.

@@ -1,5 +1,3 @@
-# Only read by scripts/profile.mjs render; the dev servers run on the host.
-
 x-dev-environment: &dev-environment
   NODE_ENV: development
   NPM_CONFIG_REGISTRY: '${NPM_CONFIG_REGISTRY:?must be set}'
