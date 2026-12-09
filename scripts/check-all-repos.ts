@@ -1,0 +1,278 @@
+// Usage: scripts/kit/run.sh scripts/check-all-repos.ts [--no-fix] [REPO...]
+
+import { tmpdir } from 'node:os';
+
+import { Command } from '@commander-js/extra-typings';
+import { logger } from '@kikiutils/scripts-kit/logger';
+import { Path } from '@kikiutils/shared/classes/path';
+import { limitAsync } from 'es-toolkit';
+import { execa } from 'execa';
+
+import * as paths from './constants/paths';
+import type { Repo } from './libs/repos';
+import {
+    listRepos,
+    selectRepos,
+} from './libs/repos';
+
+interface Result {
+    autofix: string[];
+    failed: string[];
+    log: string;
+}
+
+interface Step {
+    args: string[];
+    label: string;
+}
+
+interface Target extends Repo {
+    command: string;
+    steps: Step[];
+}
+
+const concurrency = 4;
+const excerptMaxLines = 40;
+const excerptTailLines = 15;
+
+const program = new Command()
+    .description('Runs the lint and the typecheck of main, pack, pack-rs and the repositories under repos/, or of the named ones, four at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.')
+    .argument('[repos...]', 'main, pack, pack-rs or directory names under repos/')
+    .option('--no-fix', 'check only, without changing files')
+    .parse();
+
+async function checkTarget(
+    {
+        command,
+        dir,
+        steps,
+    }: Target,
+    fix: boolean,
+    logDir: Path,
+): Promise<Result> {
+    const before = fix ? await readDirtyFiles(dir) : undefined;
+    const failed: string[] = [];
+    let log = '';
+    // Fixes run before the checks, so the checks see the corrected source.
+    for (const { args, label } of steps) {
+        const { all, failed: stepFailed } = await execa({
+            all: true,
+            cwd: dir.value,
+            env: {
+                CARGO_TERM_COLOR: 'never',
+                NO_COLOR: '1',
+            },
+            reject: false,
+            stdin: 'ignore',
+        })`${command} ${args}`;
+
+        log += `$ ${command} ${args.join(' ')}\n${all}\n`;
+        if (stepFailed) failed.push(/heap out of memory|Ineffective mark-compacts/.test(all) ? `${label}(OOM)` : label);
+    }
+
+    return {
+        autofix: before ? await describeAutofix(dir, before, logDir) : [],
+        failed,
+        log,
+    };
+}
+
+// Only what the autofix changed: a file that was already dirty is compared with its content before the run.
+async function describeAutofix(dir: Path, before: Map<string, Uint8Array | undefined>, logDir: Path) {
+    const changes: string[] = [];
+    // A dirty file that the autofix restored to HEAD drops out of the status but still changed.
+    for (const path of new Set([
+        ...before.keys(),
+        ...(await readDirtyFiles(dir)).keys(),
+    ])) {
+        let previous: Uint8Array | undefined;
+        if (before.has(path)) {
+            previous = before.get(path);
+            if (Bun.deepEquals(previous, await readFileContent(dir.join(path)))) continue;
+        } else {
+            // Clean before the run, so it matched HEAD; an untracked file did not exist.
+            const { failed, stdout } = await execa({
+                encoding: 'buffer',
+                reject: false,
+                stripFinalNewline: false,
+            })`git -C ${dir.value} show HEAD:${path}`;
+
+            previous = failed ? undefined : stdout;
+        }
+
+        changes.push(await describeChange(dir, path, previous, logDir));
+    }
+
+    return changes;
+}
+
+async function describeChange(dir: Path, path: string, previous: Uint8Array | undefined, logDir: Path) {
+    const previousPath = logDir.join(Bun.randomUUIDv7());
+    if (previous) await previousPath.replaceFile(previous, 0o600);
+    const currentPath = dir.join(path);
+    const { stdout } = await execa({ reject: false })`git diff --no-index --numstat -- ${previous ? previousPath.value : '/dev/null'} ${await currentPath.isFile() ? currentPath.value : '/dev/null'}`;
+    if (previous) await previousPath.remove();
+    const [added, deleted] = stdout.split('\t');
+    if (!stdout) return `(changed) ${path}`;
+    return added === '-' ? `(binary) ${path}` : `+${added} -${deleted} ${path}`;
+}
+
+function detectToolchain(files: string[], fix: boolean): Pick<Target, 'command' | 'steps'> | undefined {
+    const packageManager = files.includes('pnpm-lock.yaml') ? 'pnpm' : files.includes('bun.lock') ? 'bun' : undefined;
+    if (packageManager) {
+        return {
+            command: packageManager,
+            steps: [
+                {
+                    args: [
+                        'run',
+                        fix ? 'lint:fix' : 'lint',
+                    ],
+                    label: 'lint',
+                },
+                {
+                    args: [
+                        'run',
+                        'typecheck',
+                    ],
+                    label: 'typecheck',
+                },
+            ],
+        };
+    }
+
+    if (files.includes('Cargo.lock')) {
+        return {
+            command: 'cargo',
+            steps: [
+                {
+                    args: [fix ? 'format-fix' : 'format'],
+                    label: 'format',
+                },
+                {
+                    args: ['lint'],
+                    label: 'lint',
+                },
+            ],
+        };
+    }
+}
+
+// eslint (stylish) errors under their file, tsc, rustc/clippy short format and cargo errors; the log tail when none match.
+function excerpt(log: string) {
+    const lines: string[] = [];
+    let lastPath = '';
+    let shownPath = '';
+    for (const line of log.split('\n')) {
+        // The command lines this script writes into the log.
+        if (line.startsWith('$ ')) continue;
+        if (/^\S/.test(line)) lastPath = line;
+        if (/^\s+\d+:\d+\s+error\s/.test(line)) {
+            if (lastPath !== shownPath) lines.push(shownPath = lastPath);
+            lines.push(line);
+        } else if (/error TS\d+/.test(line) || /^\S+:\d+:\d+: (?:error|warning)/.test(line) || (/^error(?:\[[A-Z0-9]+\])?: /.test(line) && !line.includes('could not compile'))) {
+            lines.push(line);
+        }
+    }
+
+    if (!lines.length) return log.trimEnd().split('\n').slice(-excerptTailLines).join('\n');
+    if (lines.length <= excerptMaxLines) return lines.join('\n');
+    return `${lines.slice(0, excerptMaxLines).join('\n')}\n... ${lines.length - excerptMaxLines} more lines omitted`;
+}
+
+async function findTargets(fix: boolean) {
+    const repos: Repo[] = [
+        {
+            dir: paths.main.dir,
+            name: 'main',
+        },
+    ];
+
+    for (const [dir, name] of [
+        [
+            paths.main.packDir,
+            'pack',
+        ],
+        [
+            paths.main.packRsDir,
+            'pack-rs',
+        ],
+    ] as const) {
+        if (await dir.isDirectory()) {
+            repos.push({
+                dir,
+                name,
+            });
+        }
+    }
+
+    repos.push(...await listRepos());
+    const targets: Target[] = [];
+    for (const repo of repos) {
+        const toolchain = detectToolchain(await repo.dir.readdir(), fix);
+        if (toolchain) {
+            targets.push({
+                ...repo,
+                ...toolchain,
+            });
+        } else {
+            logger.warn(`Skipped ${repo.name}: no recognized lockfile`);
+        }
+    }
+
+    return targets;
+}
+
+// Content of every file that differs from HEAD, keyed by its path from the repository root; undefined when deleted.
+async function readDirtyFiles(dir: Path) {
+    const { stdout } = await execa`git -C ${dir.value} status --porcelain=v1 -z --no-renames -uall`;
+    const files = new Map<string, Uint8Array | undefined>();
+    for (const entry of stdout.split('\0').filter(Boolean)) {
+        const path = entry.slice(3);
+        // Nested repositories, such as those under main's repos/, are listed as directories and checked on their own.
+        if (path.endsWith('/')) continue;
+        files.set(path, await readFileContent(dir.join(path)));
+    }
+
+    return files;
+}
+
+// Undefined for a missing path and for a directory, such as a submodule or a file replaced by one.
+async function readFileContent(path: Path) {
+    return await path.isFile() ? await path.readFile() : undefined;
+}
+
+const [names] = program.processedArgs;
+const { fix } = program.opts();
+const targets = selectRepos(await findTargets(fix), names);
+const logDir = await Path.mkdtemp(new Path(tmpdir(), 'check-all-repos-'));
+const results = await Promise.all(targets.map(limitAsync(
+    async (target: Target) => {
+        const startedAt = performance.now();
+        const result = await checkTarget(target, fix, logDir);
+        const duration = `${Math.round((performance.now() - startedAt) / 1000)}s`;
+        if (result.failed.length) logger.error(`FAIL ${target.name}: ${result.failed.join(', ')} (${duration})`);
+        else logger.success(`ok ${target.name} (${duration})`);
+
+        return result;
+    },
+    concurrency,
+)));
+
+const failedIndexes = results.flatMap((result, index) => result.failed.length ? [index] : []);
+for (const index of failedIndexes) {
+    const { name } = targets[index]!;
+    const { failed, log } = results[index]!;
+    await logDir.join(`${name}.log`).replaceFile(log, 0o600);
+    logger.info(`--- ${name}: ${failed.join(', ')} ---\n${excerpt(log)}`);
+}
+
+if (fix) {
+    const autofix = results.flatMap((result, index) => result.autofix.length ? [`${targets[index]!.name}\n${result.autofix.map((line) => `  ${line}`).join('\n')}`] : []);
+    logger.info(`Autofix changes: ${autofix.length ? `\n${autofix.join('\n')}` : 'none'}`);
+}
+
+if (failedIndexes.length) throw new Error(`${failedIndexes.length} of ${targets.length} repositories failed; fix the errors above, full logs are in ${logDir.value}`);
+
+await logDir.remove();
+logger.success(`All ${targets.length} repositories passed`);

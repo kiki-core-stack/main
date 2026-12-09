@@ -1,26 +1,33 @@
-// Usage: scripts/kit/run.sh scripts/pull-all-repos.ts
+// Usage: scripts/kit/run.sh scripts/pull-all-repos.ts [REPO...]
 
 import { Command } from '@commander-js/extra-typings';
 import { logger } from '@kikiutils/scripts-kit/logger';
-import { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 
-const reposDir = new Path(import.meta.dir, '..', 'repos');
+import type { Repo } from './libs/repos';
+import {
+    listRepos,
+    selectRepos,
+} from './libs/repos';
 
-new Command().description('Fetches with pruning and pulls every repository under repos/ in parallel.').parse();
+const program = new Command()
+    .description('Fetches with pruning and pulls the named repositories under repos/, or all of them, in parallel.')
+    .argument('[repos...]', 'directory names under repos/')
+    .parse();
 
-async function pullRepo(name: string) {
-    const repoDir = reposDir.join(name);
-    logger.info(`Updating ${name}...`);
+async function pullRepo({ dir, name }: Repo) {
     // Output is captured so parallel runs do not interleave; a failure carries it in its error.
-    await execa`git -C ${repoDir.value} fetch --prune`;
-    await execa`git -C ${repoDir.value} pull`;
-    logger.success(`Updated ${name}`);
+    await execa`git -C ${dir.value} fetch --prune`;
+    // Counted before the pull, which adds a merge commit or rewrites local commits on divergence.
+    const { stdout: count } = await execa`git -C ${dir.value} rev-list --count HEAD..@{upstream}`;
+    await execa`git -C ${dir.value} pull`;
+    if (count === '0') logger.info(`${name} is up to date`);
+    else logger.success(`Updated ${name} (${count} commits)`);
 }
 
-const names = (await reposDir.readdir({ withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-const results = await Promise.allSettled(names.map(pullRepo));
-const failures = results.flatMap((result, index) => result.status === 'rejected' ? [`${names[index]}: ${(result.reason as Error).message}`] : []);
-if (failures.length) throw new Error(`Failed to update ${failures.length} of ${names.length} repositories; resolve them in each repository and rerun:\n${failures.join('\n')}`);
+const repos = selectRepos(await listRepos(), program.processedArgs[0]);
+const results = await Promise.allSettled(repos.map(pullRepo));
+const failures = results.flatMap((result, index) => result.status === 'rejected' ? [`${repos[index]!.name}: ${(result.reason as Error).message}`] : []);
+if (failures.length) throw new Error(`Failed to update ${failures.length} of ${repos.length} repositories; resolve them in each repository and rerun:\n${failures.join('\n')}`);
 
-logger.success(`Updated ${names.length} repositories`);
+logger.success(`Pulled ${repos.length} repositories`);
