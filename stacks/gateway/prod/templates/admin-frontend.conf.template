@@ -15,13 +15,11 @@ server {
 
     location /api {
         include /etc/nginx/snippets/proxy.conf;
-        include /etc/nginx/snippets/websocket.conf;
         proxy_pass http://management-backend;
     }
 
     location /ws.io {
         include /etc/nginx/snippets/proxy.conf;
-        include /etc/nginx/snippets/websocket.conf;
         proxy_pass http://ws-io-server;
     }
 
