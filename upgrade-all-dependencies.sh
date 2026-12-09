@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 
-# shellcheck shell=bash
-# shellcheck disable=SC1091
-
 set -euo pipefail
+shopt -s inherit_errexit
 
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly SCRIPT_DIR
+cd "${SCRIPT_DIR}"
+
 source "${SCRIPT_DIR}/scripts/libs/common.sh"
 source "${SCRIPT_DIR}/scripts/libs/dependencies.sh"
 
