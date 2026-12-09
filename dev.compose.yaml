@@ -10,6 +10,9 @@ x-dev-backend-environment: &dev-backend-environment
 
 services:
   admin-frontend:
+    # Its dev server fetches from the backend on start; scripts/dev.ts starts services in depends_on order.
+    depends_on:
+      - management-backend
     environment:
       <<: *dev-environment
       API_BASE_URL: 'http://127.0.0.1:${MANAGEMENT_BACKEND_PORT:?must be set}'

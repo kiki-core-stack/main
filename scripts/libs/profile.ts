@@ -11,6 +11,7 @@ import {
     objectKeys,
     objectValues,
 } from 'ts-extras';
+import type { UnknownRecord } from 'type-fest';
 
 import * as paths from '../constants/paths';
 
@@ -20,10 +21,12 @@ export interface ComposeConfig {
 }
 
 interface ComposeService {
+
     build?: {
         args?: Record<string, null | string>;
         context?: string;
     };
+    depends_on?: UnknownRecord;
     environment?: Record<string, null | string>;
     secrets?: Array<{
         source: string;
@@ -218,6 +221,8 @@ export async function renderDevelopmentProfile() {
         await path.replaceFile(content, 0o600);
         logger.info(`Rendered ${paths.main.dir.relative(path).value} (${content.split('\n').length - 2} variables)`);
     }
+
+    return config;
 }
 
 async function runComposeConfig(name: string, args: string[]) {
