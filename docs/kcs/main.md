@@ -4,7 +4,7 @@
 
 | Repo | 位置 | 說明 | 工具鏈 |
 | --- | --- | --- | --- |
-| main | 本 repo | 部署、跨 repo 腳本 | pnpm |
+| main | 本 repo | 部署、跨 repo 腳本 | bun |
 | [pack](https://github.com/kiki-core-stack/pack) | 獨立 | 共用程式碼 | pnpm |
 | [pack-rs](https://github.com/kiki-core-stack/pack-rs) | 獨立 | pack 的 Rust 對應 | cargo |
 | [base-backend](https://github.com/kiki-core-stack/base-backend) | 獨立 | 後端範本 | bun |
