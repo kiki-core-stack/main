@@ -12,6 +12,7 @@ import * as paths from './constants/paths';
 import type { Repo } from './libs/repos';
 import {
     listRepos,
+    mainRepo,
     selectRepos,
 } from './libs/repos';
 
@@ -181,12 +182,7 @@ function excerpt(log: string) {
 }
 
 async function findTargets(fix: boolean) {
-    const repos: Repo[] = [
-        {
-            dir: paths.main.dir,
-            name: 'main',
-        },
-    ];
+    const repos: Repo[] = [mainRepo];
 
     for (const [dir, name] of [
         [

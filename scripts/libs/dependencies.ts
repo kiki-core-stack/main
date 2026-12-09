@@ -1,10 +1,11 @@
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { execa } from 'execa';
 
-import * as paths from '../constants/paths';
-
 import { renderDevelopmentProfile } from './profile';
-import { listRepos } from './repos';
+import {
+    listRepos,
+    mainRepo,
+} from './repos';
 
 /**
  * Renders the development profile, which the repositories' dependency scripts read, then runs the named script in each
@@ -15,10 +16,7 @@ export async function runDependencyScripts(scriptName: 'install-dependencies.sh'
     // main last: its upgrade with -c removes the node_modules this script runs from.
     for (const { dir, name } of [
         ...await listRepos(),
-        {
-            dir: paths.main.dir,
-            name: 'main',
-        },
+        mainRepo,
     ]) {
         const scriptPath = dir.join(scriptName);
         if (!await scriptPath.isFile()) continue;

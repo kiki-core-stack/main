@@ -30,9 +30,9 @@ async function resolveRevision(remoteUrl: string, ref: string) {
     const entries = stdout.split('\n').filter(Boolean).map((line) => line.split(/\s+/));
     // Annotated tags also list the tag object; pin the commit it points to (the peeled `^{}` entry).
     const peeledEntries = entries.filter(([, refName]) => refName?.endsWith('^{}'));
-    const revisions = new Set((peeledEntries.length ? peeledEntries : entries).map(([revision]) => revision));
-    if (revisions.size !== 1) throw new Error(`${remoteUrl}: PACK_GIT_REF ${ref} matches ${revisions.size} revisions; set it to a full commit SHA or an unambiguous ref`);
-    const [revision] = revisions;
+    const matches = new Set((peeledEntries.length ? peeledEntries : entries).map(([revision]) => revision));
+    if (matches.size !== 1) throw new Error(`${remoteUrl}: PACK_GIT_REF ${ref} matches ${matches.size} revisions; set it to a full commit SHA or an unambiguous ref`);
+    const [revision] = matches;
     logger.info(`${remoteUrl}: ${revision}`);
     return revision!;
 }

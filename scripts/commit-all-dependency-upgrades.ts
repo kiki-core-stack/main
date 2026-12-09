@@ -11,9 +11,11 @@ import {
 } from 'ts-extras';
 import type { UnknownRecord } from 'type-fest';
 
-import * as paths from './constants/paths';
 import type { Repo } from './libs/repos';
-import { listRepos } from './libs/repos';
+import {
+    listRepos,
+    mainRepo,
+} from './libs/repos';
 
 const commitMessage = 'chore: upgrade deps';
 const dependencyFilePattern = /(?:^|\/)(?:Cargo\.lock|Cargo\.toml|bun\.lock|package\.json|pnpm-lock\.yaml)$/;
@@ -120,10 +122,7 @@ function stripVersions(section: unknown) {
 
 // Sequential, so each repository's lines stay together.
 for (const repo of [
-    {
-        dir: paths.main.dir,
-        name: 'main',
-    },
+    mainRepo,
     ...await listRepos(),
 ]) await commitRepo(repo);
 

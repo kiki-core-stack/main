@@ -8,8 +8,13 @@ export interface Repo {
     name: string;
 }
 
+export const mainRepo: Repo = {
+    dir: paths.main.dir,
+    name: 'main',
+};
+
 /**
- * Repositories cloned under repos/, by directory name. Directories that are not Git repositories are skipped with a warning.
+ * Repositories cloned under repos/, by directory name, sorted. Directories that are not Git repositories are skipped with a warning.
  */
 export async function listRepos() {
     const repos: Repo[] = [];
@@ -24,7 +29,7 @@ export async function listRepos() {
         } else logger.warn(`Skipped repos/${entry.name}: not a Git repository`);
     }
 
-    return repos;
+    return repos.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
