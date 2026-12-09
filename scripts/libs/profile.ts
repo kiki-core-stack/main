@@ -36,13 +36,14 @@ const autoGeneratePlaceholder = '{{ AUTO_GENERATE }}';
 // Read literally by every loader inside single quotes; leaves out whitespace, quotes, `#`, `$`, `\` and commas (separators of rotated keys).
 const generatedValueCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!%&()*+-./:;<=>?@[]^_{|}~';
 
-// Compose runs with only these variables, so the shell's own variables cannot override the profile.
+// Compose runs with only these variables, so the shell's own variables cannot override the profile. SSH_AUTH_SOCK serves builds that fetch private dependencies and an ssh:// DOCKER_HOST.
 const passedEnvNames = [
     'DOCKER_CONFIG',
     'DOCKER_CONTEXT',
     'DOCKER_HOST',
     'HOME',
     'PATH',
+    'SSH_AUTH_SOCK',
     'XDG_RUNTIME_DIR',
 ];
 

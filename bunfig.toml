@@ -1,3 +1,5 @@
+# The profile linked as .env holds secrets; scripts read profiles themselves.
+env = false
 telemetry = false
 
 [install]
