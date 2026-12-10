@@ -3,12 +3,12 @@
 import { tmpdir } from 'node:os';
 
 import { Command } from '@commander-js/extra-typings';
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { Path } from '@kikiutils/shared/classes/path';
 import { limitAsync } from 'es-toolkit';
 import { execa } from 'execa';
 
-import * as paths from './constants/paths';
 import type { Repo } from './libs/repos';
 import {
     listRepos,
@@ -24,11 +24,11 @@ interface Result {
 
 interface Step {
     args: string[];
+    command: string;
     label: string;
 }
 
 interface Target extends Repo {
-    command: string;
     steps: Step[];
 }
 
@@ -48,11 +48,7 @@ const program = new Command()
     .parse();
 
 async function checkTarget(
-    {
-        command,
-        dir,
-        steps,
-    }: Target,
+    { dir, steps }: Target,
     fix: boolean,
     logDir: Path,
 ): Promise<Result> {
@@ -60,7 +56,11 @@ async function checkTarget(
     const failed: string[] = [];
     let log = '';
     // Fixes run before the checks, so the checks see the corrected source.
-    for (const { args, label } of steps) {
+    for (const {
+        args,
+        command,
+        label,
+    } of steps) {
         const { all, failed: stepFailed } = await execa({
             all: true,
             cwd: dir.value,
@@ -123,44 +123,58 @@ async function describeChange(dir: Path, path: string, previous: Uint8Array | un
     return added === '-' ? `(binary) ${path}` : `+${added} -${deleted} ${path}`;
 }
 
-function detectToolchain(files: string[], fix: boolean): Pick<Target, 'command' | 'steps'> | undefined {
+function detectToolchain(files: string[], fix: boolean): Step[] | undefined {
     const packageManager = files.includes('pnpm-lock.yaml') ? 'pnpm' : files.includes('bun.lock') ? 'bun' : undefined;
-    if (packageManager) {
-        return {
-            command: packageManager,
-            steps: [
-                {
-                    args: [
-                        'run',
-                        fix ? 'lint:fix' : 'lint',
-                    ],
-                    label: 'lint',
-                },
-                {
-                    args: [
-                        'run',
-                        'typecheck',
-                    ],
-                    label: 'typecheck',
-                },
-            ],
-        };
+    // Checked first: a Rust repository also has a bun.lock for its scripts. lint.sh covers rustfmt, Clippy, Dylint, Mordant and the scripts' lint, and fails on any warning.
+    if (files.includes('Cargo.toml') && packageManager) {
+        return [
+            ...fix
+                ? [
+                    {
+                        args: [
+                            'lint.sh',
+                            '-f',
+                        ],
+                        command: 'bash',
+                        label: 'lint:fix',
+                    },
+                ]
+                : [],
+            {
+                args: ['lint.sh'],
+                command: 'bash',
+                label: 'lint',
+            },
+            {
+                args: [
+                    'run',
+                    'typecheck',
+                ],
+                command: packageManager,
+                label: 'typecheck',
+            },
+        ];
     }
 
-    if (files.includes('Cargo.lock')) {
-        return {
-            command: 'cargo',
-            steps: [
-                {
-                    args: [fix ? 'format-fix' : 'format'],
-                    label: 'format',
-                },
-                {
-                    args: ['lint'],
-                    label: 'lint',
-                },
-            ],
-        };
+    if (packageManager) {
+        return [
+            {
+                args: [
+                    'run',
+                    fix ? 'lint:fix' : 'lint',
+                ],
+                command: packageManager,
+                label: 'lint',
+            },
+            {
+                args: [
+                    'run',
+                    'typecheck',
+                ],
+                command: packageManager,
+                label: 'typecheck',
+            },
+        ];
     }
 }
 
@@ -189,7 +203,7 @@ function excerpt(log: string) {
 async function findTargets(fix: boolean) {
     const repos: Repo[] = [mainRepo];
     for (const name of siblingRepoNames) {
-        const dir = paths.main.dir.join('..', name);
+        const dir = kitPaths.projectDir.join('..', name);
         if (await dir.isDirectory()) {
             repos.push({
                 dir,
@@ -201,11 +215,11 @@ async function findTargets(fix: boolean) {
     repos.push(...await listRepos());
     const targets: Target[] = [];
     for (const repo of repos) {
-        const toolchain = detectToolchain(await repo.dir.readdir(), fix);
-        if (toolchain) {
+        const steps = detectToolchain(await repo.dir.readdir(), fix);
+        if (steps) {
             targets.push({
                 ...repo,
-                ...toolchain,
+                steps,
             });
         } else {
             logger.warn(`Skipped ${repo.name}: no recognized lockfile`);

@@ -7,12 +7,14 @@ import {
 } from 'node:os';
 
 import { Command } from '@commander-js/extra-typings';
+import { runInherited } from '@kikiutils/scripts-kit/exec';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import {
     assertCanSelect,
     selectItems,
 } from '@kikiutils/scripts-kit/prompt';
 import { requireCommand } from '@kikiutils/scripts-kit/system';
+import { waitUntil } from '@kikiutils/scripts-kit/wait';
 import { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import { objectEntries } from 'ts-extras';
@@ -69,16 +71,17 @@ async function startSshAgent(dir: Path) {
     }).finally(() => exited = true);
 
     try {
-        for (let attempt = 0; !await socketPath.exists(); attempt++) {
-            if (attempt === 50 || exited) throw new Error('ssh-agent did not start');
-            await Bun.sleep(100);
-        }
+        const ready = await waitUntil(
+            async () => exited || await socketPath.exists(),
+            {
+                intervalMs: 100,
+                timeoutMs: 5000,
+            },
+        );
 
+        if (!ready || exited) throw new Error('ssh-agent did not start');
         const keyPath = process.env.SSH_KEY_PATH || new Path(userInfo().homedir, '.ssh', 'id_ed25519').value;
-        await execa({
-            env: { SSH_AUTH_SOCK: socketPath.value },
-            stdio: 'inherit',
-        })`ssh-add ${keyPath}`;
+        await runInherited({ env: { SSH_AUTH_SOCK: socketPath.value } })`ssh-add ${keyPath}`;
     } catch (error) {
         agent.kill();
         throw error;

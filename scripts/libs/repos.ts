@@ -1,4 +1,6 @@
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import { pickNamed } from '@kikiutils/scripts-kit/prompt';
 import type { Path } from '@kikiutils/shared/classes/path';
 
 import * as paths from '../constants/paths';
@@ -9,7 +11,7 @@ export interface Repo {
 }
 
 export const mainRepo: Repo = {
-    dir: paths.main.dir,
+    dir: kitPaths.projectDir,
     name: 'main',
 };
 
@@ -18,9 +20,9 @@ export const mainRepo: Repo = {
  */
 export async function listRepos() {
     const repos: Repo[] = [];
-    for (const entry of await paths.main.reposDir.readdir({ withFileTypes: true })) {
+    for (const entry of await paths.reposDir.readdir({ withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const dir = paths.main.reposDir.join(entry.name);
+        const dir = paths.reposDir.join(entry.name);
         if (await dir.join('.git').exists()) {
             repos.push({
                 dir,
@@ -37,9 +39,12 @@ export async function listRepos() {
  */
 export function selectRepos<T extends Repo>(repos: T[], names: string[]) {
     if (!names.length) return repos;
-    // A repeated name would run two jobs in the same checkout.
-    names = [...new Set(names)];
-    const unknown = names.filter((name) => !repos.some((repo) => repo.name === name));
-    if (unknown.length) throw new Error(`Unknown repositories: ${unknown.join(', ')}; choose from ${repos.map(({ name }) => name).join(', ')}`);
-    return names.map((name) => repos.find((repo) => repo.name === name)!);
+    return pickNamed(
+        repos,
+        names,
+        {
+            key: ({ name }) => name,
+            message: 'Repositories',
+        },
+    );
 }

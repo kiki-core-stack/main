@@ -3,6 +3,7 @@
 import { parseEnv } from 'node:util';
 
 import { Command } from '@commander-js/extra-typings';
+import { updateTextFile } from '@kikiutils/scripts-kit/files';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { execa } from 'execa';
 import type { PackageJson } from 'type-fest';
@@ -11,6 +12,7 @@ import { getProfilePaths } from './libs/profile';
 import { listRepos } from './libs/repos';
 
 const cargoDependencyPattern = /^kcs-project-pack\s*=.*$/m;
+const cargoRevPattern = /\brev\s*=\s*"[^"]*"/;
 const packageName = '@kcs-project/pack';
 
 new Command().description(`Pins ${packageName} in each repository's package.json and kcs-project-pack in its Cargo.toml to the commit that PACK_GIT_REF of the development profile points to; run install-all-dependencies.sh afterwards.`).parse();
@@ -61,17 +63,13 @@ for (const { dir, name } of await listRepos()) {
 
     const cargoTomlPath = dir.join('Cargo.toml');
     if (await cargoTomlPath.isFile()) {
-        const content = await cargoTomlPath.readFile('utf8');
-        const dependencyLine = content.match(cargoDependencyPattern)?.[0];
+        const dependencyLine = (await cargoTomlPath.readFile('utf8')).match(cargoDependencyPattern)?.[0];
         const remoteUrl = dependencyLine?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1];
         // A path or version dependency has no revision to pin.
-        if (dependencyLine && remoteUrl && /\brev\s*=\s*"[^"]*"/.test(dependencyLine)) {
+        if (dependencyLine && remoteUrl && cargoRevPattern.test(dependencyLine)) {
             const revision = await getRevision(remoteUrl, packGitRef);
-            const updatedLine = dependencyLine.replace(/\brev\s*=\s*"[^"]*"/, `rev = "${revision}"`);
-            if (updatedLine !== dependencyLine) {
-                await cargoTomlPath.replaceFile(content.replace(cargoDependencyPattern, () => updatedLine));
-                logger.info(`Updated ${name}/Cargo.toml`);
-            }
+            const updated = await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, (line) => line.replace(cargoRevPattern, `rev = "${revision}"`)));
+            if (updated) logger.info(`Updated ${name}/Cargo.toml`);
         }
     }
 }

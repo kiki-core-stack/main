@@ -1,5 +1,5 @@
+import { runInherited } from '@kikiutils/scripts-kit/exec';
 import { logger } from '@kikiutils/scripts-kit/logger';
-import { execa } from 'execa';
 
 import {
     listRepos,
@@ -19,10 +19,7 @@ export async function runDependencyScripts(scriptName: 'install-dependencies.sh'
         const scriptPath = dir.join(scriptName);
         if (!await scriptPath.isFile()) continue;
         logger.info(`Running ${scriptName} in ${name}...`);
-        await execa({
-            cwd: dir.value,
-            stdio: 'inherit',
-        })`bash ${scriptPath.value} ${args}`;
+        await runInherited({ cwd: dir.value })`bash ${scriptPath.value} ${args}`;
 
         logger.success(`Finished ${scriptName} in ${name}`);
     }

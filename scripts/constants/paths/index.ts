@@ -1,9 +1,4 @@
-import { Path } from '@kikiutils/shared/classes/path';
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 
-const mainDir = new Path(import.meta.dir, '..', '..', '..');
-
-export const main = {
-    dir: mainDir,
-    profilesDir: mainDir.join('profiles'),
-    reposDir: mainDir.join('repos'),
-};
+export const profilesDir = kitPaths.projectDir.join('profiles');
+export const reposDir = kitPaths.projectDir.join('repos');

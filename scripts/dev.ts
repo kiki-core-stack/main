@@ -1,15 +1,18 @@
 // Usage: scripts/kit/run.sh scripts/dev.ts [start] [-a] [SERVICE...] | stop [-a] [SERVICE...] | gateway COMPOSE_ARGS...
 
-import { connect } from 'node:net';
 import { sep } from 'node:path';
 
 import { Command } from '@commander-js/extra-typings';
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
+import { runInherited } from '@kikiutils/scripts-kit/exec';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import { canConnect } from '@kikiutils/scripts-kit/net';
 import {
     assertCanSelect,
     selectItems,
 } from '@kikiutils/scripts-kit/prompt';
 import { requireCommand } from '@kikiutils/scripts-kit/system';
+import { waitUntil } from '@kikiutils/scripts-kit/wait';
 import { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import {
@@ -32,9 +35,10 @@ interface DevService {
     scriptPath: Path;
 }
 
-const gatewayComposePath = paths.main.dir.join('stacks', 'gateway', 'dev', 'compose.yaml');
+const gatewayComposePath = kitPaths.projectDir.join('stacks', 'gateway', 'dev', 'compose.yaml');
 const portCloseTimeoutMs = 10_000;
 const portOpenTimeoutMs = 300_000;
+const portProbeTimeoutMs = 1000;
 const sessionNamePattern = /^SESSION_NAME=(['"]?)([\w.-]+)\1$/m;
 const stopWaitWithoutPortMs = 3000;
 const tmuxScriptName = 'tmux-run-dev.sh';
@@ -48,7 +52,7 @@ function collectDevServices(config: ComposeConfig) {
     const services = new Map<string, DevService>();
     for (const [name, service] of objectEntries(config.services)) {
         const context = service.build?.context;
-        if (!context?.startsWith(`${paths.main.reposDir.value}${sep}`)) continue;
+        if (!context?.startsWith(`${paths.reposDir.value}${sep}`)) continue;
         const port = service.environment?.SERVER_PORT ?? service.environment?.DEV_SERVER_PORT;
         services.set(
             name,
@@ -65,22 +69,7 @@ function collectDevServices(config: ComposeConfig) {
 }
 
 async function isPortOpen(port: number) {
-    return await new Promise<boolean>((resolve) => {
-        const socket = connect({
-            host: '127.0.0.1',
-            port,
-        });
-
-        socket.once(
-            'connect',
-            () => {
-                socket.destroy();
-                resolve(true);
-            },
-        );
-
-        socket.once('error', () => resolve(false));
-    });
+    return await canConnect('127.0.0.1', port, portProbeTimeoutMs);
 }
 
 async function isSessionRunning(session: string) {
@@ -152,15 +141,12 @@ async function start(names: string[], all: boolean | undefined) {
                 }));
 
                 if (!await service.scriptPath.isFile()) {
-                    logger.warn(`Skipped ${name}: ${paths.main.dir.relative(service.scriptPath).value} not found`);
+                    logger.warn(`Skipped ${name}: ${kitPaths.projectDir.relative(service.scriptPath).value} not found`);
                     return false;
                 }
 
                 logger.info(`Starting ${name}...`);
-                await execa({
-                    cwd: service.scriptPath.dirname().value,
-                    stdio: 'inherit',
-                })`bash ${service.scriptPath.value}`;
+                await runInherited({ cwd: service.scriptPath.dirname().value })`bash ${service.scriptPath.value}`;
 
                 return true;
             })();
@@ -212,18 +198,28 @@ async function waitForPort(name: string, port: number | undefined) {
         return;
     }
 
-    const deadline = performance.now() + portOpenTimeoutMs;
-    if (!await isPortOpen(port)) logger.info(`Waiting for ${name} on port ${port}...`);
-    while (!await isPortOpen(port)) {
-        if (performance.now() > deadline) throw new Error(`${name} did not listen on port ${port} within ${portOpenTimeoutMs / 1000}s; check its tmux session`);
-        await Bun.sleep(500);
-    }
+    if (await isPortOpen(port)) return;
+    logger.info(`Waiting for ${name} on port ${port}...`);
+    const opened = await waitUntil(
+        async () => await isPortOpen(port),
+        {
+            intervalMs: 500,
+            timeoutMs: portOpenTimeoutMs,
+        },
+    );
+
+    if (!opened) throw new Error(`${name} did not listen on port ${port} within ${portOpenTimeoutMs / 1000}s; check its tmux session`);
 }
 
 // Gives up quietly at the deadline, as the session is killed next either way.
 async function waitForPortClosed(port: number) {
-    const deadline = performance.now() + portCloseTimeoutMs;
-    while (await isPortOpen(port) && performance.now() < deadline) await Bun.sleep(200);
+    await waitUntil(
+        async () => !await isPortOpen(port),
+        {
+            intervalMs: 200,
+            timeoutMs: portCloseTimeoutMs,
+        },
+    );
 }
 
 program

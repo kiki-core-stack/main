@@ -1,10 +1,10 @@
 // Usage: scripts/kit/run.sh scripts/profile.ts check [NAME...] | render | use NAME
 
 import { Command } from '@commander-js/extra-typings';
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { getErrorMessage } from '@kikiutils/shared/general';
 
-import * as paths from './constants/paths';
 import {
     checkProfile,
     getProfilePaths,
@@ -13,7 +13,7 @@ import {
 } from './libs/profile';
 
 // Read by a plain docker compose run in main, so it needs no --env-file.
-const envLinkPath = paths.main.dir.join('.env');
+const envLinkPath = kitPaths.projectDir.join('.env');
 
 const program = new Command().description('Checks the profiles under profiles/, renders the development profile into the service repositories and links the profile a machine runs as .env. Never prints values.');
 
@@ -45,7 +45,7 @@ async function check(names: string[]) {
 
 async function use(name: string) {
     await checkProfile(name);
-    const target = paths.main.dir.relative(getProfilePaths(name).envPath).value;
+    const target = kitPaths.projectDir.relative(getProfilePaths(name).envPath).value;
     if (await envLinkPath.isSymbolicLink()) {
         if (await envLinkPath.readlink() === target) {
             logger.info(`.env already links to ${target}`);

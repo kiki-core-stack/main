@@ -44,7 +44,7 @@ await renderDevelopmentProfile();
 
 // Not main itself: without its bun.lock and node_modules this script cannot run again if a later step fails.
 logger.info('Removing dependency artifacts...');
-await execa({ cwd: paths.main.reposDir.value })`find . -name .git -prune -o ( -type d ( ${nameMatchArgs(cleanupDirectoryNames)} ) -prune -exec rm -rf -- {} + ) -o ( -type f ( ${nameMatchArgs(cleanupFileNames)} ) -exec rm -f -- {} + )`;
+await execa({ cwd: paths.reposDir.value })`find . -name .git -prune -o ( -type d ( ${nameMatchArgs(cleanupDirectoryNames)} ) -prune -exec rm -rf -- {} + ) -o ( -type f ( ${nameMatchArgs(cleanupFileNames)} ) -exec rm -f -- {} + )`;
 logger.success('Removed dependency artifacts');
 await runDependencyScripts('upgrade-dependencies.sh', ['-c']);
 logger.success('Cleaned up and upgraded all dependencies');
