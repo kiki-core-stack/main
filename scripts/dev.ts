@@ -89,8 +89,7 @@ async function listRunningSessions(services: Map<string, DevService>) {
 
 // The session name each repository's tmux-run-dev.sh starts; undefined when the script or the line is missing.
 async function readSessionName(service: DevService) {
-    if (!await service.scriptPath.isFile()) return;
-    return (await service.scriptPath.readFile('utf8')).match(sessionNamePattern)?.[2];
+    return (await service.scriptPath.readFileIfExists('utf8'))?.match(sessionNamePattern)?.[2];
 }
 
 async function runGatewayCompose(args: string[]) {

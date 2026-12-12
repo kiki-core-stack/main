@@ -115,24 +115,26 @@ const selected = await selectItems({
 
 const allSelected = selected.length === buildableServices.length;
 
-const agentDir = process.env.SSH_AUTH_SOCK ? undefined : await Path.mkdtemp(new Path(tmpdir(), 'build-images-'));
-let agent: Awaited<ReturnType<typeof startSshAgent>> | undefined;
-try {
-    if (agentDir) agent = await startSshAgent(agentDir);
-    const parallel = Math.min(availableParallelism(), maxParallel);
-    for (const phase of phases) {
-        const services = phase.filter((service) => selected.includes(service));
-        if (!services.length) continue;
-        logger.info(`Building ${services.join(' ')}...`);
-        // The temporary agent's socket replaces the SSH_AUTH_SOCK that compose passes on otherwise.
-        await compose({
-            env: agent ? { SSH_AUTH_SOCK: agent.socketPath.value } : {},
-            stdio: 'inherit',
-        })`docker compose ${composeArgs(options.profile)} --parallel ${parallel} build ${options.pull ? ['--pull'] : []} ${services}`;
+// A block, so the temporary agent's directory goes once the build ends, before the services start.
+{
+    await using agentDir = process.env.SSH_AUTH_SOCK ? undefined : await Path.mkdtempDisposable(new Path(tmpdir(), 'build-images-'));
+    let agent: Awaited<ReturnType<typeof startSshAgent>> | undefined;
+    try {
+        if (agentDir) agent = await startSshAgent(agentDir);
+        const parallel = Math.min(availableParallelism(), maxParallel);
+        for (const phase of phases) {
+            const services = phase.filter((service) => selected.includes(service));
+            if (!services.length) continue;
+            logger.info(`Building ${services.join(' ')}...`);
+            // The temporary agent's socket replaces the SSH_AUTH_SOCK that compose passes on otherwise.
+            await compose({
+                env: agent ? { SSH_AUTH_SOCK: agent.socketPath.value } : {},
+                stdio: 'inherit',
+            })`docker compose ${composeArgs(options.profile)} --parallel ${parallel} build ${options.pull ? ['--pull'] : []} ${services}`;
+        }
+    } finally {
+        agent?.stop();
     }
-} finally {
-    agent?.stop();
-    await agentDir?.remove();
 }
 
 logger.success(`Built ${selected.join(' ')}`);

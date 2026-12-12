@@ -3,7 +3,6 @@ import { sep } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
-import { writeFileIfChanged } from '@kikiutils/scripts-kit/files';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { Path } from '@kikiutils/shared/classes/path';
 import { escapeRegExp } from 'es-toolkit';
@@ -221,7 +220,7 @@ export async function renderDevelopmentProfile() {
     // Checked before writing, so a failure does not leave some repositories rendered and others not.
     if (quotedKeys.length) throw new Error(`Values contain a single quote: ${quotedKeys.join(', ')}; remove it from profiles/development/.env`);
     for (const { content, path } of envFiles) {
-        const written = await writeFileIfChanged(path, content, 0o600);
+        const written = await path.replaceFile(content, 0o600);
         logger.info(`${written ? 'Rendered' : 'Unchanged'} ${kitPaths.projectDir.relative(path).value} (${content.split('\n').length - 2} variables)`);
     }
 

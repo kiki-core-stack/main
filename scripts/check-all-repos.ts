@@ -251,6 +251,7 @@ async function readFileContent(path: Path) {
 const [names] = program.processedArgs;
 const options = program.opts();
 const targets = selectRepos(await findTargets(options.fix), names);
+// eslint-disable-next-line scripts-kit/restricted-syntax -- Kept when a repository fails, so its full log stays readable.
 const logDir = await Path.mkdtemp(new Path(tmpdir(), 'check-all-repos-'));
 const results = await Promise.all(targets.map(limitAsync(
     async (target: Target) => {

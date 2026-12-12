@@ -39,15 +39,16 @@ async function resolveRevision(remoteUrl: string, ref: string) {
     return revision!;
 }
 
-const { envPath } = getProfilePaths('development');
-if (!await envPath.isFile()) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
-const packGitRef = parseEnv(await envPath.readFile('utf8')).PACK_GIT_REF;
+const envText = await getProfilePaths('development').envPath.readFileIfExists('utf8');
+if (envText === undefined) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
+const packGitRef = parseEnv(envText).PACK_GIT_REF;
 if (!packGitRef) throw new Error('PACK_GIT_REF must be set in profiles/development/.env');
 
 for (const { dir, name } of await listRepos()) {
     const packageJsonPath = dir.join('package.json');
-    if (await packageJsonPath.isFile()) {
-        const manifest = JSON.parse(await packageJsonPath.readFile('utf8')) as PackageJson;
+    const packageJsonText = await packageJsonPath.readFileIfExists('utf8');
+    if (packageJsonText !== undefined) {
+        const manifest = JSON.parse(packageJsonText) as PackageJson;
         const dependency = manifest.dependencies?.[packageName];
         if (dependency) {
             const [sourceUrl] = dependency.split('#');
@@ -62,15 +63,13 @@ for (const { dir, name } of await listRepos()) {
     }
 
     const cargoTomlPath = dir.join('Cargo.toml');
-    if (await cargoTomlPath.isFile()) {
-        const dependencyLine = (await cargoTomlPath.readFile('utf8')).match(cargoDependencyPattern)?.[0];
-        const remoteUrl = dependencyLine?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1];
-        // A path or version dependency has no revision to pin.
-        if (dependencyLine && remoteUrl && cargoRevPattern.test(dependencyLine)) {
-            const revision = await getRevision(remoteUrl, packGitRef);
-            const updated = await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, (line) => line.replace(cargoRevPattern, `rev = "${revision}"`)));
-            if (updated) logger.info(`Updated ${name}/Cargo.toml`);
-        }
+    const dependencyLine = (await cargoTomlPath.readFileIfExists('utf8'))?.match(cargoDependencyPattern)?.[0];
+    const remoteUrl = dependencyLine?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1];
+    // A path or version dependency has no revision to pin.
+    if (dependencyLine && remoteUrl && cargoRevPattern.test(dependencyLine)) {
+        const revision = await getRevision(remoteUrl, packGitRef);
+        const updated = await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, (line) => line.replace(cargoRevPattern, `rev = "${revision}"`)));
+        if (updated) logger.info(`Updated ${name}/Cargo.toml`);
     }
 }
 
