@@ -1,9 +1,5 @@
 # admin-frontend 待辦
 
-## Bug
-
-- [ ] 管理員頁編輯自己時隱藏密碼與確認密碼欄位，配合後端改為拒絕（見 `management-backend.md` 改密碼的驗證）。
-
 ## 簡化
 
 - [ ] 啟用開關欄改由 `data-table-page` provide/inject `crudApi`、`can`、`loadData`：目前 5 頁各自傳 `ref`、重複的 `:crud-api`、`!dataTablePageRef?.can('toggle')`、`@status-change="loadData()"`；改完頁面只傳 `field`、`label`、`confirm-message` 與額外的停用條件。
