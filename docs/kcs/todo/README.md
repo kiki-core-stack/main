@@ -90,14 +90,6 @@
   - 受控存取（私人對話、群組附件、證件）每次讀取都檢查權限，回應的 `content-type` 用存下的 `mimeType`（`z.customFile()` 依內容偵測 type，偵測不到時為空字串）。讀取方式依流量決定：後端串流、gateway `auth_request` 問後端後直接從 bucket 回應（nginx 無法自行簽 S3 請求，需另外處理），或短效簽名網址。
 - [ ] 改用 R2 時：站點放在 Cloudflare 後面，以 Worker 綁同網域的 `/files/*` 從 R2 回應，網址不變，gateway 的 `/files/` 設定可移除。
 
-## codegen
-
-- [ ] OpenAPI 改為離線產生，讓後端 schema 一改，前端型別錯誤就在 typecheck 出現，不必先啟動後端：
-  - auto-hono 新增 `core/generators/openapi.ts`：載入 bootstrap、setups、middlewares 與 dev 路由 loader，不呼叫 `Bun.serve`，以 `honoApp.request('/docs/openapi.json')` 寫出 `openapi.json`；以開發 env 執行（模組載入時會讀 env，CI 以範例 profile 填假值 render）。錯誤碼清單、權限清單同理。
-  - pack `generateOpenApiClient`、`generateApiErrorCodeFile`、`generateManagementPermissionFiles` 改為可讀檔案；`check-all-repos.sh` 與同步的 `check` 階段依序產生 → typecheck。
-  - 需確認：載入時就開始連線的模組（例如 pack 的 `connections/redis`，import 時建立、無限重試）不會讓產生器卡住。
-  - 另外評估換掉需要 Java 的 typescript-axios：@hey-api/openapi-ts（axios client、`asClass`，但 class 結構與現在的 `XxxApi.use()`／`OpenApiClientBase` 不同）、orval（產生函式，以 mutator 接 axios）；牽動所有前端的 API 呼叫寫法，與離線產生分開做。
-
 ## 前端共用
 
 - [ ] nuxt-template PWA 的 prompt 更新模式：`layers/pwa/nuxt.config.ts` 的註解要有更新提示 UI 的 app 把 `registerType` 改成 `'prompt'`，但 `layers/pwa/app/service-worker/sw.ts` 無條件 `skipWaiting()`、也沒處理 `SKIP_WAITING` 訊息，只改設定的話新版本會在使用者按「重新整理」前就自行啟用。strayit 的 `sw.ts` 已有 `SKIP_WAITING` 處理；cepp、strayit 的 `runtime-caching.ts`、`shared/constants/cache.ts` 除 cache 名稱外相同，一併搬進 pwa layer，cache 名稱由 `siteName` 推出。影響所有 nuxt-template 下游，單獨同步。
