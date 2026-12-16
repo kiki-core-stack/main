@@ -245,6 +245,7 @@ async function readDirtyFiles(dir: Path) {
 
 // Undefined for a missing path and for a directory, such as a submodule or a file replaced by one.
 async function readFileContent(path: Path) {
+    // eslint-disable-next-line scripts-kit/read-file-if-exists -- The path may be a directory, on which readFileIfExists throws.
     return await path.isFile() ? await path.readFile() : undefined;
 }
 
