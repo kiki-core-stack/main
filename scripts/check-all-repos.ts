@@ -3,17 +3,19 @@
 import { tmpdir } from 'node:os';
 
 import { Command } from '@commander-js/extra-typings';
-import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { Path } from '@kikiutils/shared/classes/path';
 import { limitAsync } from 'es-toolkit';
 import { execa } from 'execa';
+import type { PackageJson } from 'type-fest';
 
 import type { Repo } from './libs/repos';
 import {
     listRepos,
+    listSiblingRepos,
     mainRepo,
     selectRepos,
+    siblingRepoNames,
 } from './libs/repos';
 
 interface Result {
@@ -35,12 +37,6 @@ interface Target extends Repo {
 const concurrency = 4;
 const excerptMaxLines = 40;
 const excerptTailLines = 15;
-// Repositories next to main in the KCS workspace, checked when cloned there.
-const siblingRepoNames = [
-    'pack',
-    'pack-rs',
-];
-
 const program = new Command()
     .description(`Runs the lint and the typecheck of main, ${siblingRepoNames.join(', ')} and the repositories under repos/, or of the named ones, ${concurrency} at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.`)
     .argument('[repos...]', `main, ${siblingRepoNames.join(', ')} or directory names under repos/`)
@@ -201,21 +197,18 @@ function excerpt(log: string) {
 }
 
 async function findTargets(fix: boolean) {
-    const repos: Repo[] = [mainRepo];
-    for (const name of siblingRepoNames) {
-        const dir = kitPaths.projectDir.join('..', name);
-        if (await dir.isDirectory()) {
-            repos.push({
-                dir,
-                name,
-            });
-        }
-    }
+    const repos: Repo[] = [
+        mainRepo,
+        ...await listSiblingRepos(),
+        ...await listRepos(),
+    ];
 
-    repos.push(...await listRepos());
     const targets: Target[] = [];
     for (const repo of repos) {
-        const steps = detectToolchain(await repo.dir.readdir(), fix);
+        const packageJsonText = await repo.dir.join('package.json').readFileIfExists('utf8');
+        const scripts = packageJsonText === undefined ? {} : (JSON.parse(packageJsonText) as PackageJson).scripts ?? {};
+        // A package without a typecheck script, such as infra-services, only runs its lint.
+        const steps = detectToolchain(await repo.dir.readdir(), fix)?.filter(({ args, command }) => command === 'bash' || args[1]! in scripts);
         if (steps) {
             targets.push({
                 ...repo,

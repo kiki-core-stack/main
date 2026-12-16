@@ -16,6 +16,17 @@ export const mainRepo: Repo = {
 };
 
 /**
+ * Repositories next to main in the project directory, in dependency order: repos/ pins pack and pack-rs, and KCS's
+ * management-backend merges base-backend.
+ */
+export const siblingRepoNames = [
+    'pack',
+    'pack-rs',
+    'base-backend',
+    'infra-services',
+];
+
+/**
  * Repositories cloned under repos/, by directory name, sorted. Directories that are not Git repositories are skipped with a warning.
  */
 export async function listRepos() {
@@ -32,6 +43,24 @@ export async function listRepos() {
     }
 
     return repos.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The sibling repositories cloned next to main, in the order of siblingRepoNames.
+ */
+export async function listSiblingRepos() {
+    const repos: Repo[] = [];
+    for (const name of siblingRepoNames) {
+        const dir = kitPaths.projectDir.join('..', name);
+        if (await dir.join('.git').exists()) {
+            repos.push({
+                dir,
+                name,
+            });
+        }
+    }
+
+    return repos;
 }
 
 /**
