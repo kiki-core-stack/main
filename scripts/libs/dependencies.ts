@@ -7,7 +7,6 @@ import {
 import { execa } from 'execa';
 import {
     objectEntries,
-    objectKeys,
     objectValues,
 } from 'ts-extras';
 import type { UnknownRecord } from 'type-fest';
@@ -107,12 +106,12 @@ function normalizeCargoDependencies(table: unknown) {
                     'tag',
                     'version',
                 ].includes(key)))
-                : null;
+                : stripVersion(spec);
         }
     }
 }
 
-// Keeps everything but dependency version specs, so a manifest whose normalized form is unchanged only changed versions.
+// Keeps everything but the versions and git revisions in dependency specs, so a manifest whose normalized form is unchanged only changed those.
 function normalizeManifest(file: string, text: string) {
     if (file.endsWith('Cargo.toml')) {
         const manifest = Bun.TOML.parse(text) as UnknownRecord;
@@ -129,11 +128,16 @@ function normalizeManifest(file: string, text: string) {
     return manifest;
 }
 
+// Keeps the kind of spec and its source, so a range turned into a git or link source is not a version change.
+function stripVersion(spec: unknown) {
+    return typeof spec === 'string' ? spec.replace(/#.*$/, '#').replaceAll(/\d+(?:\.[\w-]+)*/g, '0') : spec;
+}
+
 function stripVersions(section: unknown) {
     return isPlainObject(section)
-        ? Object.fromEntries(objectKeys(section).map((name) => [
+        ? Object.fromEntries(objectEntries(section).map(([name, spec]) => [
             name,
-            null,
+            stripVersion(spec),
         ]))
         : section;
 }
