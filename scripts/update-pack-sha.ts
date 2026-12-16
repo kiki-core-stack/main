@@ -1,10 +1,12 @@
-// Usage: scripts/kit/run.sh scripts/update-pack-sha.ts
+// Usage: scripts/kit/run.sh scripts/update-pack-sha.ts [--local]
 
 import { parseEnv } from 'node:util';
 
 import { Command } from '@commander-js/extra-typings';
+import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { updateTextFile } from '@kikiutils/scripts-kit/files';
 import { logger } from '@kikiutils/scripts-kit/logger';
+import type { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import type { PackageJson } from 'type-fest';
 
@@ -12,10 +14,17 @@ import { getProfilePaths } from './libs/profile';
 import { listRepos } from './libs/repos';
 
 const cargoDependencyPattern = /^kcs-project-pack\s*=.*$/m;
+const cargoGitSourcePattern = /\bgit\s*=\s*"[^"]*"\s*,\s*rev\s*=\s*"[^"]*"/;
 const cargoRevPattern = /\brev\s*=\s*"[^"]*"/;
 const packageName = '@kcs-project/pack';
+const packDir = kitPaths.projectDir.join('..', 'pack');
+const packRsDir = kitPaths.projectDir.join('..', 'pack-rs');
 
-new Command().description(`Pins ${packageName} in each repository's package.json and kcs-project-pack in its Cargo.toml to the commit that PACK_GIT_REF of the development profile points to; run install-all-dependencies.sh afterwards.`).parse();
+const options = new Command()
+    .description(`Pins ${packageName} in each repository's package.json and kcs-project-pack in its Cargo.toml to the commit that PACK_GIT_REF of the development profile points to; run install-all-dependencies.sh afterwards. A local dependency left by --local is first restored to the source committed at HEAD.`)
+    .option('--local', 'point the dependencies at the pack and pack-rs checkouts next to main instead, while changing pack together with the repositories')
+    .parse()
+    .opts();
 
 const revisions = new Map<string, Promise<string>>();
 
@@ -23,6 +32,12 @@ const revisions = new Map<string, Promise<string>>();
 async function getRevision(remoteUrl: string, ref: string) {
     if (!revisions.has(remoteUrl)) revisions.set(remoteUrl, resolveRevision(remoteUrl, ref));
     return await revisions.get(remoteUrl)!;
+}
+
+// --local overwrites the source URL, so restoring takes it from the committed manifest.
+async function readCommittedFile(dir: Path, file: string) {
+    const { stdout } = await execa({ cwd: dir.value })`git show HEAD:${file}`;
+    return stdout;
 }
 
 async function resolveRevision(remoteUrl: string, ref: string) {
@@ -39,22 +54,38 @@ async function resolveRevision(remoteUrl: string, ref: string) {
     return revision!;
 }
 
-const envText = await getProfilePaths('development').envPath.readFileIfExists('utf8');
-if (envText === undefined) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
-const packGitRef = parseEnv(envText).PACK_GIT_REF;
-if (!packGitRef) throw new Error('PACK_GIT_REF must be set in profiles/development/.env');
+let packGitRef: string | undefined;
+if (!options.local) {
+    const envText = await getProfilePaths('development').envPath.readFileIfExists('utf8');
+    if (envText === undefined) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
+    packGitRef = parseEnv(envText).PACK_GIT_REF;
+    if (!packGitRef) throw new Error('PACK_GIT_REF must be set in profiles/development/.env');
+} else if (!await packDir.exists() || !await packRsDir.exists()) {
+    throw new Error(`--local needs the pack and pack-rs checkouts at ${packDir.value} and ${packRsDir.value}`);
+}
 
 for (const { dir, name } of await listRepos()) {
     const packageJsonPath = dir.join('package.json');
     const packageJsonText = await packageJsonPath.readFileIfExists('utf8');
     if (packageJsonText !== undefined) {
         const manifest = JSON.parse(packageJsonText) as PackageJson;
-        const dependency = manifest.dependencies?.[packageName];
+        let dependency = manifest.dependencies?.[packageName];
         if (dependency) {
-            const [sourceUrl] = dependency.split('#');
-            const remoteUrl = sourceUrl!.replace(/^git\+/, '').replace(/^github:/, 'https://github.com/');
-            const updatedDependency = `${sourceUrl}#${await getRevision(remoteUrl, packGitRef)}`;
-            if (updatedDependency !== dependency) {
+            let updatedDependency: string;
+            if (options.local) updatedDependency = `link:${dir.relative(packDir).value}`;
+            else {
+                if (dependency.startsWith('link:')) {
+                    const committedManifest = JSON.parse(await readCommittedFile(dir, 'package.json')) as PackageJson;
+                    dependency = committedManifest.dependencies?.[packageName];
+                    if (!dependency || dependency.startsWith('link:')) throw new Error(`${name}/package.json: HEAD has no git source of ${packageName} to restore; set it by hand`);
+                }
+
+                const [sourceUrl] = dependency.split('#');
+                const remoteUrl = sourceUrl!.replace(/^git\+/, '').replace(/^github:/, 'https://github.com/');
+                updatedDependency = `${sourceUrl}#${await getRevision(remoteUrl, packGitRef!)}`;
+            }
+
+            if (updatedDependency !== manifest.dependencies![packageName]) {
                 manifest.dependencies![packageName] = updatedDependency;
                 await packageJsonPath.replaceFile(`${JSON.stringify(manifest, null, 2)}\n`);
                 logger.info(`Updated ${name}/package.json`);
@@ -63,14 +94,27 @@ for (const { dir, name } of await listRepos()) {
     }
 
     const cargoTomlPath = dir.join('Cargo.toml');
-    const dependencyLine = (await cargoTomlPath.readFileIfExists('utf8'))?.match(cargoDependencyPattern)?.[0];
-    const remoteUrl = dependencyLine?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1];
-    // A path or version dependency has no revision to pin.
-    if (dependencyLine && remoteUrl && cargoRevPattern.test(dependencyLine)) {
-        const revision = await getRevision(remoteUrl, packGitRef);
-        const updated = await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, (line) => line.replace(cargoRevPattern, `rev = "${revision}"`)));
-        if (updated) logger.info(`Updated ${name}/Cargo.toml`);
+    const cargoToml = await cargoTomlPath.readFileIfExists('utf8');
+    let dependencyLine = cargoToml?.match(cargoDependencyPattern)?.[0];
+    if (!dependencyLine) continue;
+    let updatedLine: string | undefined;
+    if (options.local) {
+        if (cargoGitSourcePattern.test(dependencyLine)) updatedLine = dependencyLine.replace(cargoGitSourcePattern, `path = "${dir.relative(packRsDir).value}"`);
+    } else {
+        const localPathPattern = /\bpath\s*=\s*"[^"]*"/;
+        if (localPathPattern.test(dependencyLine)) {
+            // Only the source is restored, so features changed during local development stay.
+            const committedSource = (await readCommittedFile(dir, 'Cargo.toml')).match(cargoDependencyPattern)?.[0].match(cargoGitSourcePattern)?.[0];
+            if (!committedSource) throw new Error(`${name}/Cargo.toml: HEAD has no git source of kcs-project-pack to restore; set it by hand`);
+            dependencyLine = dependencyLine.replace(localPathPattern, committedSource);
+        }
+
+        // A version dependency has no revision to pin.
+        const remoteUrl = dependencyLine.match(/\bgit\s*=\s*"([^"]+)"/)?.[1];
+        if (remoteUrl && cargoRevPattern.test(dependencyLine)) updatedLine = dependencyLine.replace(cargoRevPattern, `rev = "${await getRevision(remoteUrl, packGitRef!)}"`);
     }
+
+    if (updatedLine && await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, () => updatedLine))) logger.info(`Updated ${name}/Cargo.toml`);
 }
 
-logger.success(`Pinned the pack dependencies to PACK_GIT_REF ${packGitRef}`);
+logger.success(options.local ? 'Pointed the pack dependencies at the local pack and pack-rs; run install-all-dependencies.sh, and update-pack-sha.sh without --local to restore the git pins' : `Pinned the pack dependencies to PACK_GIT_REF ${packGitRef}`);
