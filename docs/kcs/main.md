@@ -20,3 +20,7 @@
 
 - 預設：pack commit、push → `update-pack-sha.sh` → `install-all-dependencies.sh` → 下游需要時接著改、驗收後 commit。
 - 跨多個 repo，或 pack 要邊驗證邊改：先 `update-pack-sha.sh --local` → `install-all-dependencies.sh` → 改到驗收，再走預設流程。
+
+## 決策
+
+- DB 索引：只建 unique 或正確性需要的索引，其餘上線後依查詢分析再加；審查不把缺索引列為重大問題。每次請求全量計算、無上限 `$lookup` 等資料模型問題照常提出。
