@@ -42,7 +42,9 @@ include:
   - stacks/gateway/prod/compose.yaml
   - stacks/volume-permissions.compose.yaml
 
-  # Services; add each new service's stack here
+  # Services; add each new service's stack here.
+  # Only management-backend runs the system initialization, so every other service using the database depends on it
+  # being service_healthy. build.args stay in the build cache: only public values; secrets go in build.secrets.
   - stacks/admin-frontend.compose.yaml
   - stacks/management-backend.compose.yaml
   - stacks/ops-workers-ts.compose.yaml
