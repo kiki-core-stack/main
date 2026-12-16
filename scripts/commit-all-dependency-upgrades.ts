@@ -36,7 +36,7 @@ const cargoSections = [
     'build-dependencies',
 ];
 
-new Command().description(`Commits dependency upgrades in main and every repository under repos/ as "${commitMessage}", after a fast-forward pull. A repository is skipped when it has staged changes, cannot be fast-forwarded, or a manifest changes more than dependency versions. For downstream projects; KCS itself does not commit dependency upgrades.`).parse();
+new Command().description(`Commits dependency upgrades in main and every repository under repos/ as "${commitMessage}", after a fast-forward pull. A repository is skipped when it has staged changes, cannot be fast-forwarded, or a manifest changes more than dependency versions.`).parse();
 
 async function commitRepo({ dir, name }: Repo) {
     const git = execa({ cwd: dir.value });

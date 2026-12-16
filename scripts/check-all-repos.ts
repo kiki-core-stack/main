@@ -121,7 +121,7 @@ async function describeChange(dir: Path, path: string, previous: Uint8Array | un
 
 function detectToolchain(files: string[], fix: boolean): Step[] | undefined {
     const packageManager = files.includes('pnpm-lock.yaml') ? 'pnpm' : files.includes('bun.lock') ? 'bun' : undefined;
-    // Checked first: a Rust repository also has a bun.lock for its scripts. lint.sh covers rustfmt, Clippy, Dylint, Mordant and the scripts' lint, and fails on any warning.
+    // Checked first: a Rust repository also has a bun.lock for its scripts.
     if (files.includes('Cargo.toml') && packageManager) {
         return [
             ...fix
