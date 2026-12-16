@@ -11,7 +11,10 @@ import { execa } from 'execa';
 import type { PackageJson } from 'type-fest';
 
 import { getProfilePaths } from './libs/profile';
-import { listRepos } from './libs/repos';
+import {
+    listRepos,
+    listSiblingRepos,
+} from './libs/repos';
 
 const cargoDependencyPattern = /^kcs-project-pack\s*=.*$/m;
 const cargoGitSourcePattern = /\bgit\s*=\s*"[^"]*"\s*,\s*rev\s*=\s*"[^"]*"/;
@@ -64,7 +67,11 @@ if (!options.local) {
     throw new Error(`--local needs the pack and pack-rs checkouts at ${packDir.value} and ${packRsDir.value}`);
 }
 
-for (const { dir, name } of await listRepos()) {
+// Siblings too: base-backend consumes pack as well.
+for (const { dir, name } of [
+    ...await listSiblingRepos(),
+    ...await listRepos(),
+]) {
     const packageJsonPath = dir.join('package.json');
     const packageJsonText = await packageJsonPath.readFileIfExists('utf8');
     if (packageJsonText !== undefined) {
