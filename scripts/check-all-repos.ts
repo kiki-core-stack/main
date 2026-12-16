@@ -1,4 +1,4 @@
-// Usage: scripts/kit/run.sh scripts/check-all-repos.ts [--no-fix] [--test] [REPO...]
+// Usage: scripts/kit/run.sh scripts/check-all-repos.ts [--no-fix] [REPO...]
 
 import { tmpdir } from 'node:os';
 
@@ -7,11 +7,7 @@ import { logger } from '@kikiutils/scripts-kit/logger';
 import { Path } from '@kikiutils/shared/classes/path';
 import { limitAsync } from 'es-toolkit';
 import { execa } from 'execa';
-import type {
-    PackageJson,
-    UnknownRecord,
-
-} from 'type-fest';
+import type { PackageJson } from 'type-fest';
 
 import type { Repo } from './libs/repos';
 import {
@@ -42,10 +38,9 @@ const concurrency = 4;
 const excerptMaxLines = 40;
 const excerptTailLines = 15;
 const program = new Command()
-    .description(`Runs the lint, the typecheck and, with --test, the tests of main, ${siblingRepoNames.join(', ')} and the repositories under repos/, or of the named ones, ${concurrency} at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.`)
+    .description(`Runs the lint and the typecheck of main, ${siblingRepoNames.join(', ')} and the repositories under repos/, or of the named ones, ${concurrency} at a time, then prints one status line per repository, error excerpts and the files the autofix changed. Without --no-fix the lint autofixes files in place. Full logs are kept only when a check fails.`)
     .argument('[repos...]', `main, ${siblingRepoNames.join(', ')} or directory names under repos/`)
     .option('--no-fix', 'check only, without changing files')
-    .option('--test', 'also run the tests: cargo test, the test script, or bun test where a tests directory exists')
     .parse();
 
 async function checkTarget(
@@ -124,42 +119,10 @@ async function describeChange(dir: Path, path: string, previous: Uint8Array | un
     return added === '-' ? `(binary) ${path}` : `+${added} -${deleted} ${path}`;
 }
 
-function detectTestStep(files: string[], packageManager: string, scripts: UnknownRecord): Step | undefined {
-    if (files.includes('Cargo.toml')) {
-        return {
-            args: [
-                'test',
-                '--quiet',
-            ],
-            command: 'cargo',
-            label: 'test',
-        };
-    }
-
-    if ('test' in scripts) {
-        return {
-            args: [
-                'run',
-                'test',
-            ],
-            command: packageManager,
-            label: 'test',
-        };
-    }
-
-    // The backends from auto-hono keep their Bun tests under tests/ without a test script.
-    if (packageManager === 'bun' && files.includes('tests')) {
-        return {
-            args: ['test'],
-            command: 'bun',
-            label: 'test',
-        };
-    }
-}
-
-function detectToolchain(files: string[], packageManager: string, fix: boolean): Step[] {
+function detectToolchain(files: string[], fix: boolean): Step[] | undefined {
+    const packageManager = files.includes('pnpm-lock.yaml') ? 'pnpm' : files.includes('bun.lock') ? 'bun' : undefined;
     // Checked first: a Rust repository also has a bun.lock for its scripts. lint.sh covers rustfmt, Clippy, Dylint, Mordant and the scripts' lint, and fails on any warning.
-    if (files.includes('Cargo.toml')) {
+    if (files.includes('Cargo.toml') && packageManager) {
         return [
             ...fix
                 ? [
@@ -189,24 +152,26 @@ function detectToolchain(files: string[], packageManager: string, fix: boolean):
         ];
     }
 
-    return [
-        {
-            args: [
-                'run',
-                fix ? 'lint:fix' : 'lint',
-            ],
-            command: packageManager,
-            label: 'lint',
-        },
-        {
-            args: [
-                'run',
-                'typecheck',
-            ],
-            command: packageManager,
-            label: 'typecheck',
-        },
-    ];
+    if (packageManager) {
+        return [
+            {
+                args: [
+                    'run',
+                    fix ? 'lint:fix' : 'lint',
+                ],
+                command: packageManager,
+                label: 'lint',
+            },
+            {
+                args: [
+                    'run',
+                    'typecheck',
+                ],
+                command: packageManager,
+                label: 'typecheck',
+            },
+        ];
+    }
 }
 
 // eslint (stylish) errors under their file, tsc, rustc/clippy short format and cargo errors; the log tail when none match.
@@ -231,8 +196,8 @@ function excerpt(log: string) {
     return `${lines.slice(0, excerptMaxLines).join('\n')}\n... ${lines.length - excerptMaxLines} more lines omitted`;
 }
 
-// Selected before their manifests are read, so a conflicted manifest elsewhere does not stop the named ones.
-async function findTargets(names: string[], fix: boolean, test: boolean) {
+// Selected before their manifests are read, so a broken manifest elsewhere does not stop the named ones.
+async function findTargets(names: string[], fix: boolean) {
     const repos = selectRepos(
         [
             mainRepo,
@@ -246,25 +211,16 @@ async function findTargets(names: string[], fix: boolean, test: boolean) {
     for (const repo of repos) {
         const packageJsonText = await repo.dir.join('package.json').readFileIfExists('utf8');
         const scripts = packageJsonText === undefined ? {} : (JSON.parse(packageJsonText) as PackageJson).scripts ?? {};
-        const files = await repo.dir.readdir();
-        const packageManager = files.includes('pnpm-lock.yaml') ? 'pnpm' : files.includes('bun.lock') ? 'bun' : undefined;
-        if (!packageManager) {
-            logger.warn(`Skipped ${repo.name}: no recognized lockfile`);
-            continue;
-        }
-
         // A package without a typecheck script, such as infra-services, only runs its lint.
-        const steps = detectToolchain(files, packageManager, fix).filter(({ args, command }) => command === 'bash' || args[1]! in scripts);
-        const testStep = test ? detectTestStep(files, packageManager, scripts) : undefined;
-        targets.push({
-            ...repo,
-            steps: testStep
-                ? [
-                    ...steps,
-                    testStep,
-                ]
-                : steps,
-        });
+        const steps = detectToolchain(await repo.dir.readdir(), fix)?.filter(({ args, command }) => command === 'bash' || args[1]! in scripts);
+        if (steps) {
+            targets.push({
+                ...repo,
+                steps,
+            });
+        } else {
+            logger.warn(`Skipped ${repo.name}: no recognized lockfile`);
+        }
     }
 
     return targets;
@@ -292,7 +248,7 @@ async function readFileContent(path: Path) {
 
 const [names] = program.processedArgs;
 const options = program.opts();
-const targets = await findTargets(names, options.fix, options.test ?? false);
+const targets = await findTargets(names, options.fix);
 // eslint-disable-next-line scripts-kit/restricted-syntax -- Kept when a repository fails, so its full log stays readable.
 const logDir = await Path.mkdtemp(new Path(tmpdir(), 'check-all-repos-'));
 const results = await Promise.all(targets.map(limitAsync(
