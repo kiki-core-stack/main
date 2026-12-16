@@ -231,12 +231,16 @@ function excerpt(log: string) {
     return `${lines.slice(0, excerptMaxLines).join('\n')}\n... ${lines.length - excerptMaxLines} more lines omitted`;
 }
 
-async function findTargets(fix: boolean, test: boolean) {
-    const repos: Repo[] = [
-        mainRepo,
-        ...await listSiblingRepos(),
-        ...await listRepos(),
-    ];
+// Selected before their manifests are read, so a conflicted manifest elsewhere does not stop the named ones.
+async function findTargets(names: string[], fix: boolean, test: boolean) {
+    const repos = selectRepos(
+        [
+            mainRepo,
+            ...await listSiblingRepos(),
+            ...await listRepos(),
+        ],
+        names,
+    );
 
     const targets: Target[] = [];
     for (const repo of repos) {
@@ -288,7 +292,7 @@ async function readFileContent(path: Path) {
 
 const [names] = program.processedArgs;
 const options = program.opts();
-const targets = selectRepos(await findTargets(options.fix, options.test ?? false), names);
+const targets = await findTargets(names, options.fix, options.test ?? false);
 // eslint-disable-next-line scripts-kit/restricted-syntax -- Kept when a repository fails, so its full log stays readable.
 const logDir = await Path.mkdtemp(new Path(tmpdir(), 'check-all-repos-'));
 const results = await Promise.all(targets.map(limitAsync(
