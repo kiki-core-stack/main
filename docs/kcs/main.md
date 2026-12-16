@@ -3,8 +3,6 @@
 ## 範本與依賴鏈
 
 - 範本以各 repo 的 `fetch-and-merge.sh` 逐層 git merge 往下游傳：bun-template → auto-hono → base-backend → management-backend；bun-template → ops-workers-ts；nuxt-template → admin-frontend；ts-package-template → pack；rs-crate-template → pack-rs、ws.io-server。共用的改動改在擁有它的最上層，再逐層合併。
-- `repos/*` 以 git commit pin 依賴 pack（TS）與 pack-rs（Rust），由 `update-pack-sha.sh` 改 pin。
-- ws.io 事件名稱定義在 pack；pack-rs 的常數由 pack 的 pre-commit 重產，pack-rs 沒 commit 前擋下 pack 的 commit。
 - KCS 上游 repo 與 auto-hono 的 `fetch-and-merge.sh` 本機改成抓範本，並設 `skip-worktree`，`git status` 看不到；要改 commit 版或它擋下合併時，先 `git update-index --no-skip-worktree`。
 - 文件依擁有者放 `docs/<擁有者>/`，各層只新增自己目錄的檔：範本用範本名、KCS 用 `docs/kcs/`（檔名用 repo 名）、下游用 `docs/<專案名>/`。TODO 只放 main 的 `docs/<擁有者>/todo/`。
 
