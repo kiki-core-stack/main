@@ -11,10 +11,7 @@ import { execa } from 'execa';
 import type { PackageJson } from 'type-fest';
 
 import { getProfilePaths } from './libs/profile';
-import {
-    listRepos,
-    listSiblingRepos,
-} from './libs/repos';
+import { listRepos } from './libs/repos';
 
 const cargoDependencyPattern = /^kcs-project-pack\s*=.*$/m;
 const cargoGitSourcePattern = /\bgit\s*=\s*"[^"]*"\s*,\s*rev\s*=\s*"[^"]*"/;
@@ -24,7 +21,7 @@ const packDir = kitPaths.projectDir.join('..', 'pack');
 const packRsDir = kitPaths.projectDir.join('..', 'pack-rs');
 
 const options = new Command()
-    .description(`Pins ${packageName} in each repository's package.json and kcs-project-pack in its Cargo.toml to the commit that PACK_GIT_REF of the development profile points to; run install-all-dependencies.sh afterwards. A local dependency left by --local is first restored to the source committed at HEAD.`)
+    .description(`Pins ${packageName} in each repository's package.json and kcs-project-pack in its Cargo.toml to the commit that PACK_GIT_REF of the development profile points to. A local dependency left by --local is first restored to the source committed at HEAD.`)
     .option('--local', 'point the dependencies at the pack and pack-rs checkouts next to main instead, while changing pack together with the repositories')
     .parse()
     .opts();
@@ -68,11 +65,7 @@ if (!options.local) {
     throw new Error(`--local needs the pack and pack-rs checkouts at ${packDir.value} and ${packRsDir.value}`);
 }
 
-// Siblings too: base-backend consumes pack as well.
-for (const { dir, name } of [
-    ...await listSiblingRepos(),
-    ...await listRepos(),
-]) {
+for (const { dir, name } of await listRepos()) {
     const packageJsonPath = dir.join('package.json');
     const packageJsonText = await packageJsonPath.readFileIfExists('utf8');
     if (packageJsonText !== undefined) {
@@ -125,4 +118,4 @@ for (const { dir, name } of [
     if (updatedLine && await updateTextFile(cargoTomlPath, (content) => content.replace(cargoDependencyPattern, () => updatedLine))) logger.info(`Updated ${name}/Cargo.toml`);
 }
 
-logger.success(options.local ? 'Pointed the pack dependencies at the local pack and pack-rs; run install-all-dependencies.sh, and update-pack-sha.sh without --local to restore the git pins' : `Pinned the pack dependencies to PACK_GIT_REF ${packGitRef}`);
+logger.success(options.local ? 'Pointed the pack dependencies at the local pack and pack-rs; run update-pack-sha.sh without --local to restore the git pins' : `Pinned the pack dependencies to PACK_GIT_REF ${packGitRef}`);
