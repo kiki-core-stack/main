@@ -20,5 +20,7 @@ services:
       - REDIS_URL
       - source: OPS_WORKERS_TS_WS_IO_AUTH_KEY
         target: WS_IO_AUTH_KEY
+    # Longer than the 30s graceful shutdown in src/graceful-exit.ts, so an in-flight send can finish.
+    stop_grace_period: 35s
     volumes:
       - '${LOGS_ROOT_PATH:?must be set}/ops-workers-ts:/logs'
