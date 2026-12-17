@@ -31,7 +31,7 @@ import {
 
 interface DevService {
     dependencies: string[];
-    port?: number;
+    port: number | undefined;
     scriptPath: Path;
 }
 
