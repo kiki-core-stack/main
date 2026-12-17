@@ -37,7 +37,7 @@ const program = new Command()
     .option('-a, --all', 'build every service')
     .option('-p, --pull', 'pull newer base images while building')
     .option('-u, --up', 'start the built services afterwards; with every service, also remove orphaned containers')
-    .option('--profile <name>', 'the profile under profiles/', 'production')
+    .option('--profile <name>', 'the profile under profiles/, except development, whose services dev.sh runs on the host', 'production')
     .parse();
 
 // The phases in build order, with @remaining replaced by the services no other phase lists.
@@ -97,6 +97,8 @@ const [names] = program.processedArgs;
 const options = program.opts();
 
 assertCanSelect(options.all, names, 'Services to build');
+// Its compose overrides point the services at the host, and it shares the compose project name with production.
+if (options.profile === 'development') throw new Error('The development profile is for dev.sh; build with another profile');
 if (!process.env.SSH_AUTH_SOCK) requireCommand('ssh-agent', 'install the OpenSSH client, or set SSH_AUTH_SOCK to a running agent');
 
 const { config } = await checkProfile(options.profile);
