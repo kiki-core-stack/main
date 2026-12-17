@@ -12,7 +12,7 @@ services:
       GATEWAY_EXPOSE_HOST: '${GATEWAY_EXPOSE_HOST:-127.0.0.1}'
       GATEWAY_EXPOSE_PORT: '${GATEWAY_EXPOSE_PORT:?must be set}'
 
-      # Services; ports of the dev servers on the host, the same as in each repo's env.
+      # Services; ports of the dev servers on the host.
 
       # Admin frontend
       ADMIN_FRONTEND_PORT: '${ADMIN_FRONTEND_PORT:?must be set}'

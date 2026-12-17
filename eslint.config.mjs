@@ -5,7 +5,7 @@ import { createScriptsConfigs } from '@kikiutils/scripts-kit/eslint';
 export default antfu(
     {
         ignores: [
-            // ESLint lints files under `repos/` with each repo's own config, which these ignores do not reach.
+            // Each repo under repos/ is linted with its own config.
             'repos/',
             // scripts/kit is a subtree maintained in scripts-kit.
             'scripts/kit/**',
