@@ -156,8 +156,9 @@ async function start(names: string[], all: boolean | undefined) {
         return await started;
     };
 
-    await Promise.all(selected.map(async (name) => await startService(name, [])));
-    logger.success(`Started ${selected.join(' ') || 'nothing'}; attach with tmux attach -t <session>`);
+    const results = await Promise.all(selected.map(async (name) => await startService(name, [])));
+    const startedNames = selected.filter((_, index) => results[index]);
+    logger.success(`Started ${startedNames.join(' ') || 'nothing'}; attach with tmux attach -t <session>`);
 }
 
 async function stop(names: string[], all: boolean | undefined) {
