@@ -44,14 +44,13 @@ async function readCommittedFile(dir: Path, file: string) {
 }
 
 async function resolveRevision(remoteUrl: string, ref: string) {
-    if (/^[\da-f]{40}$/.test(ref)) return ref;
     // The pattern alone does not match the peeled entry of an annotated tag.
     const { stdout } = await execa`git ls-remote ${remoteUrl} ${ref} ${`${ref}^{}`}`;
     const entries = stdout.split('\n').filter(Boolean).map((line) => line.split(/\s+/));
     // Annotated tags also list the tag object; pin the commit it points to (the peeled `^{}` entry).
     const peeledEntries = entries.filter(([, refName]) => refName?.endsWith('^{}'));
     const matches = new Set((peeledEntries.length ? peeledEntries : entries).map(([revision]) => revision));
-    if (matches.size !== 1) throw new Error(`${remoteUrl}: PACK_GIT_REF ${ref} matches ${matches.size} revisions; set it to a full commit SHA or an unambiguous ref`);
+    if (matches.size !== 1) throw new Error(`${remoteUrl}: PACK_GIT_REF ${ref} matches ${matches.size} revisions; set it to an unambiguous branch or tag`);
     const [revision] = matches;
     logger.info(`${remoteUrl}: ${revision}`);
     return revision!;
@@ -63,6 +62,8 @@ if (!options.local) {
     if (envText === undefined) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
     packGitRef = parseEnv(envText).PACK_GIT_REF;
     if (!packGitRef) throw new Error('PACK_GIT_REF must be set in profiles/development/.env');
+    // pack and pack-rs share the ref, and a commit SHA exists in only one of them.
+    if (/^[\da-f]{40}$/i.test(packGitRef)) throw new Error('PACK_GIT_REF must be HEAD, a branch or a tag, not a commit SHA: pack and pack-rs share it');
 } else if (!await packDir.exists() || !await packRsDir.exists()) {
     throw new Error(`--local needs the pack and pack-rs checkouts at ${packDir.value} and ${packRsDir.value}`);
 }
