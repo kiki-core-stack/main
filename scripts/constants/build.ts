@@ -12,4 +12,11 @@ export const remainingPhase = '@remaining';
  *     ['frontend'],
  * ]
  */
-export const buildPhases: Array<string[] | typeof remainingPhase> = [remainingPhase];
+// management-backend builds the oven/bun:slim layers the other Bun services reuse; admin-frontend shares none, so it fills the first phase.
+export const buildPhases: Array<string[] | typeof remainingPhase> = [
+    [
+        'admin-frontend',
+        'management-backend',
+    ],
+    remainingPhase,
+];
