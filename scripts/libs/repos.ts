@@ -2,6 +2,7 @@ import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
 import { pickNamed } from '@kikiutils/scripts-kit/prompt';
 import type { Path } from '@kikiutils/shared/classes/path';
+import { execa } from 'execa';
 
 import * as paths from '../constants/paths';
 
@@ -61,6 +62,19 @@ export async function listSiblingRepos() {
     }
 
     return repos;
+}
+
+/**
+ * Fetches with pruning and pulls the current branch, logging how many commits it brought in. Output is captured so
+ * parallel runs do not interleave; a failure carries it in its error.
+ */
+export async function pullRepo({ dir, name }: Repo) {
+    await execa`git -C ${dir.value} fetch --prune`;
+    // Counted before the pull, which adds a merge commit or rewrites local commits on divergence.
+    const { stdout: count } = await execa`git -C ${dir.value} rev-list --count HEAD..@{upstream}`;
+    await execa`git -C ${dir.value} pull`;
+    if (count === '0') logger.info(`${name} is up to date`);
+    else logger.success(`Updated ${name} (${count} commits)`);
 }
 
 /**
