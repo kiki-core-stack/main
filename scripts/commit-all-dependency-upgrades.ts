@@ -36,23 +36,32 @@ const cargoSections = [
     'build-dependencies',
 ];
 
-new Command().description(`Commits dependency upgrades in main and every repository under repos/ as "${commitMessage}", after a fast-forward pull. A repository is skipped when it has staged changes, cannot be fast-forwarded, or a manifest changes more than dependency versions.`).parse();
+const skippedNames: string[] = [];
+
+new Command().description(`Commits dependency upgrades in main and every repository under repos/ as "${commitMessage}", after a fast-forward pull. A repository is skipped when it has staged changes or a deleted manifest or lockfile, cannot be fast-forwarded, or a manifest changes more than dependency versions; the others are still committed, then the command fails.`).parse();
 
 async function commitRepo({ dir, name }: Repo) {
     const git = execa({ cwd: dir.value });
     if ((await git({ reject: false })`git diff --cached --quiet`).failed) {
-        logger.warn(`Skipped ${name}: has staged changes`);
+        skip(name, 'has staged changes');
         return;
     }
 
     if ((await git({ reject: false })`git pull --ff-only --quiet`).failed) {
-        logger.warn(`Skipped ${name}: cannot be fast-forwarded`);
+        skip(name, 'cannot be fast-forwarded');
         return;
     }
 
-    // Modified only: a deleted manifest cannot be compared, and a deleted lockfile is no upgrade.
-    const { stdout } = await git`git diff --name-only --diff-filter=M -z`;
-    const files = stdout.split('\0').filter((file) => dependencyFilePattern.test(file));
+    // An upgrade that failed halfway leaves its lockfile deleted.
+    const { stdout: deleted } = await git`git diff --name-only --diff-filter=D -z`;
+    const deletedFiles = deleted.split('\0').filter((file) => dependencyFilePattern.test(file));
+    if (deletedFiles.length) {
+        skip(name, `${deletedFiles.join(', ')} deleted`);
+        return;
+    }
+
+    const { stdout: modified } = await git`git diff --name-only --diff-filter=M -z`;
+    const files = modified.split('\0').filter((file) => dependencyFilePattern.test(file));
     if (!files.length) {
         logger.info(`${name} has no dependency changes`);
         return;
@@ -64,7 +73,7 @@ async function commitRepo({ dir, name }: Repo) {
         // A manifest that no longer parses is not a version-only change either.
         const [, versionOnly] = attempt(() => Bun.deepEquals(normalizeManifest(file, original), normalizeManifest(file, current)));
         if (!versionOnly) {
-            logger.warn(`Skipped ${name}: ${file} changes more than dependency versions or does not parse`);
+            skip(name, `${file} changes more than dependency versions or does not parse`);
             return;
         }
     }
@@ -109,6 +118,11 @@ function normalizeManifest(file: string, text: string) {
     return manifest;
 }
 
+function skip(name: string, reason: string) {
+    logger.warn(`Skipped ${name}: ${reason}`);
+    skippedNames.push(name);
+}
+
 // Keeps the kind of spec and its source, so a range turned into a git or link source is not a version change.
 function stripVersion(spec: unknown) {
     return typeof spec === 'string' ? spec.replace(/#.*$/, '#').replaceAll(/\d+(?:\.[\w-]+)*/g, '0') : spec;
@@ -128,5 +142,7 @@ for (const repo of [
     mainRepo,
     ...await listRepos(),
 ]) await commitRepo(repo);
+
+if (skippedNames.length) throw new Error(`Skipped ${skippedNames.join(', ')}; resolve them in each repository and rerun`);
 
 logger.success('Done');
