@@ -17,7 +17,7 @@ services:
       LOGGER_FILE_DIR: /logs
       MANAGEMENT_BACKEND_API_BASE_URL: http://management-backend:8080
       RUST_LOG: info
-    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/ws.io-server'
+    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/ws.io-server:${DOCKER_IMAGE_TAG:-latest}'
     secrets:
       - MONGODB_URI
       - REDIS_URL

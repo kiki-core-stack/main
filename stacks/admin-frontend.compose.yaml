@@ -6,7 +6,7 @@ services:
     build:
       context: ../repos/admin-frontend
     container_name: '${PROJECT_NAME:?must be set}-admin-frontend'
-    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/admin-frontend'
+    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/admin-frontend:${DOCKER_IMAGE_TAG:-latest}'
     restart: no
     volumes:
       - admin-frontend-static:/static

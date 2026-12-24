@@ -24,7 +24,7 @@ services:
         - -e
         - await fetch('http://127.0.0.1:8080/')
       timeout: 5s
-    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/management-backend'
+    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/management-backend:${DOCKER_IMAGE_TAG:-latest}'
     secrets:
       - AUTH_SECRET_ENCRYPTION_KEYS
       - FILE_STORAGE_S3_ACCESS_KEY_ID
