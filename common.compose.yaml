@@ -30,6 +30,8 @@ services:
       - infra_services
     pull_policy: never
     restart: always
+    # Longer than the longest graceful shutdown inside the services: 35s, in the backends' core/entrypoints/production.ts.
+    stop_grace_period: 40s
 
   common-frontend:
     build:
