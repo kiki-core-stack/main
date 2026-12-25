@@ -50,3 +50,5 @@ services:
       - default
     pull_policy: never
     restart: always
+    # Longer than Nitro's 30s graceful shutdown timeout, for SSR frontends.
+    stop_grace_period: 40s
