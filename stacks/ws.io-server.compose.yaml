@@ -1,3 +1,19 @@
+secrets:
+  BACKEND_WS_IO_AUTH_KEY:
+    environment: BACKEND_WS_IO_AUTH_KEY
+  MANAGEMENT_BACKEND_WS_IO_AUTH_KEY:
+    environment: MANAGEMENT_BACKEND_WS_IO_AUTH_KEY
+  MANAGEMENT_BACKEND_WS_IO_INTROSPECTION_TOKEN:
+    environment: MANAGEMENT_BACKEND_WS_IO_INTROSPECTION_TOKEN
+  MONGODB_URI:
+    environment: MONGODB_URI
+  OPS_WORKERS_TS_WS_IO_AUTH_KEY:
+    environment: OPS_WORKERS_TS_WS_IO_AUTH_KEY
+  REDIS_URL:
+    environment: REDIS_URL
+  SERVICES_BACKEND_WS_IO_AUTH_KEY:
+    environment: SERVICES_BACKEND_WS_IO_AUTH_KEY
+
 services:
   ws-io-server:
     extends:
@@ -17,7 +33,7 @@ services:
       LOGGER_FILE_DIR: /logs
       MANAGEMENT_BACKEND_API_BASE_URL: http://management-backend:8080
       RUST_LOG: info
-    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/ws.io-server:${DOCKER_IMAGE_TAG:-latest}'
+    image: '${DOCKER_REGISTRY_HOST:+${DOCKER_REGISTRY_HOST}/}${PROJECT_NAME:?must be set}/ws.io-server:${DOCKER_IMAGE_TAG:?must be set}'
     secrets:
       - MONGODB_URI
       - REDIS_URL

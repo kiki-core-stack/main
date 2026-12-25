@@ -1,6 +1,9 @@
 {
   "type": "module",
   "private": true,
+  "imports": {
+    "#profiles/*": "./profiles/*.ts"
+  },
   "workspaces": [
     "scripts/kit"
   ],

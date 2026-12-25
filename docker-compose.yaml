@@ -10,30 +10,6 @@ networks:
     external: true
     name: '${PROJECT_NAME:?must be set}-infra-services_file-storage'
 
-secrets:
-  AUTH_SECRET_ENCRYPTION_KEYS:
-    environment: AUTH_SECRET_ENCRYPTION_KEYS
-  BACKEND_WS_IO_AUTH_KEY:
-    environment: BACKEND_WS_IO_AUTH_KEY
-  FILE_STORAGE_S3_ACCESS_KEY_ID:
-    environment: FILE_STORAGE_S3_ACCESS_KEY_ID
-  FILE_STORAGE_S3_SECRET_ACCESS_KEY:
-    environment: FILE_STORAGE_S3_SECRET_ACCESS_KEY
-  MANAGEMENT_BACKEND_COOKIE_SESSION_KEYS:
-    environment: MANAGEMENT_BACKEND_COOKIE_SESSION_KEYS
-  MANAGEMENT_BACKEND_WS_IO_AUTH_KEY:
-    environment: MANAGEMENT_BACKEND_WS_IO_AUTH_KEY
-  MANAGEMENT_BACKEND_WS_IO_INTROSPECTION_TOKEN:
-    environment: MANAGEMENT_BACKEND_WS_IO_INTROSPECTION_TOKEN
-  MONGODB_URI:
-    environment: MONGODB_URI
-  OPS_WORKERS_TS_WS_IO_AUTH_KEY:
-    environment: OPS_WORKERS_TS_WS_IO_AUTH_KEY
-  REDIS_URL:
-    environment: REDIS_URL
-  SERVICES_BACKEND_WS_IO_AUTH_KEY:
-    environment: SERVICES_BACKEND_WS_IO_AUTH_KEY
-
 volumes:
   admin-frontend-static:
 
@@ -42,7 +18,7 @@ include:
   - stacks/gateway/prod/compose.yaml
   - stacks/volume-permissions.compose.yaml
 
-  # Services; add each new service's stack here.
+  # Services; add each new service's stack here. Each declares the secrets it mounts; several may declare the same one.
   # Only management-backend runs the system initialization, so every other service using the database depends on it
   # being service_healthy. build.args stay in the build cache: only public values; secrets go in build.secrets.
   - stacks/admin-frontend.compose.yaml

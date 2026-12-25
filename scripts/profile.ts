@@ -1,4 +1,4 @@
-// Usage: scripts/kit/run.sh scripts/profile.ts check [NAME...] | render | use NAME
+// Usage: scripts/kit/run.sh scripts/profile.ts generate [NAME...] | render | use NAME
 
 import { Command } from '@commander-js/extra-typings';
 import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
@@ -6,7 +6,7 @@ import { logger } from '@kikiutils/scripts-kit/logger';
 import { getErrorMessage } from '@kikiutils/shared/general';
 
 import {
-    checkProfile,
+    generateProfile,
     getProfilePaths,
     listProfiles,
     renderDevelopmentProfile,
@@ -15,23 +15,18 @@ import {
 // Read by a plain docker compose run in main, so it needs no --env-file.
 const envLinkPath = kitPaths.projectDir.join('.env');
 
-const program = new Command().description('Checks the profiles under profiles/, renders the development profile into the service repositories and links the profile a machine runs as .env. Never prints values.');
+const program = new Command().description('Generates the .env of the profiles under profiles/ and checks them, renders the development profile into the service repositories and links the profile a machine runs as .env. Never prints values.');
 
-async function check(names: string[]) {
+async function generate(names: string[]) {
     if (!names.length) {
-        // A machine usually has the .env of only the profiles it runs.
-        for (const name of await listProfiles()) {
-            if (await getProfilePaths(name).envPath.isFile()) names.push(name);
-            else logger.warn(`Skipped ${name}: profiles/${name}/.env not found`);
-        }
-
-        if (!names.length) throw new Error('No profile has a .env; copy profiles/<name>/.env.example to .env and fill in the values');
+        names = await listProfiles();
+        if (!names.length) throw new Error('No profile found; copy profiles/local.example.ts to profiles/<name>/local.ts and fill in the values');
     }
 
     const failedNames: string[] = [];
     for (const name of new Set(names)) {
         try {
-            await checkProfile(name);
+            await generateProfile(name);
             logger.info(`Profile ${name} OK`);
         } catch (error) {
             logger.error(getErrorMessage(error));
@@ -40,11 +35,11 @@ async function check(names: string[]) {
     }
 
     if (failedNames.length) throw new Error(`Profiles failed: ${failedNames.join(', ')}; fix the errors above`);
-    logger.success('All profiles passed');
+    logger.success('Generated and checked all profiles');
 }
 
 async function use(name: string) {
-    await checkProfile(name);
+    await generateProfile(name);
     const target = kitPaths.projectDir.relative(getProfilePaths(name).envPath).value;
     if (await envLinkPath.isSymbolicLink()) {
         if (await envLinkPath.readlink() === target) {
@@ -60,10 +55,10 @@ async function use(name: string) {
 }
 
 program
-    .command('check')
-    .description('Checks the named profiles, or every profile that has a .env; fills in {{ AUTO_GENERATE }} values.')
+    .command('generate')
+    .description('Generates the .env of the named profiles, or of every profile, from their local.ts and checks it; fills in {{ AUTO_GENERATE }} values. Run it after pulling or editing a profile, before a plain docker compose.')
     .argument('[names...]', 'directory names under profiles/')
-    .action(async (names) => await check(names));
+    .action(async (names) => await generate(names));
 
 program
     .command('render')

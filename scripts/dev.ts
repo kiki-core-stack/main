@@ -23,10 +23,11 @@ import {
 import * as paths from './constants/paths';
 import type { ComposeConfig } from './libs/profile';
 import {
-    checkProfile,
     compose,
+    generateProfile,
     getProfilePaths,
     renderDevelopmentProfile,
+    writeProfileEnv,
 } from './libs/profile';
 
 interface DevService {
@@ -164,7 +165,7 @@ async function start(names: string[], all: boolean | undefined) {
 async function stop(names: string[], all: boolean | undefined) {
     assertCanSelect(all, names, 'Services to stop');
     requireCommand('tmux', 'install tmux');
-    const { config } = await checkProfile('development');
+    const { config } = await generateProfile('development');
     const services = collectDevServices(config);
     const running = await listRunningSessions(services);
     const selected = await selectItems({
@@ -243,6 +244,9 @@ program
     .allowUnknownOption()
     .passThroughOptions()
     .helpOption(false)
-    .action(async (args) => await runGatewayCompose(args));
+    .action(async (args) => {
+        await writeProfileEnv('development');
+        await runGatewayCompose(args);
+    });
 
 await program.parseAsync();

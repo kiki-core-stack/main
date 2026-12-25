@@ -203,5 +203,5 @@ v8-compile-cache*/
 
 ### Custom ###
 
-# Profiles; only the examples are tracked.
-profiles/*/.env
+# Holds the secrets of a profile.
+profiles/*/local.ts

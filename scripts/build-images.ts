@@ -24,9 +24,9 @@ import {
     remainingPhase,
 } from './constants/build';
 import {
-    checkProfile,
     compose,
     composeArgs,
+    generateProfile,
 } from './libs/profile';
 
 const maxParallel = 8;
@@ -101,7 +101,7 @@ assertCanSelect(options.all, names, 'Services to build');
 if (options.profile === 'development') throw new Error('The development profile is for dev.sh; build with another profile');
 if (!process.env.SSH_AUTH_SOCK) requireCommand('ssh-agent', 'install the OpenSSH client, or set SSH_AUTH_SOCK to a running agent');
 
-const { config } = await checkProfile(options.profile);
+const { config } = await generateProfile(options.profile);
 logger.info(`Profile ${options.profile} OK`);
 const buildableServices = objectEntries(config.services).flatMap(([name, service]) => service.build ? [name] : []);
 // Otherwise nothing selected would count as every service selected, and -u would remove orphaned containers.

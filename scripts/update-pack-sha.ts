@@ -1,7 +1,5 @@
 // Usage: scripts/kit/run.sh scripts/update-pack-sha.ts [--local]
 
-import { parseEnv } from 'node:util';
-
 import { Command } from '@commander-js/extra-typings';
 import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { updateTextFile } from '@kikiutils/scripts-kit/files';
@@ -10,7 +8,7 @@ import type { Path } from '@kikiutils/shared/classes/path';
 import { execa } from 'execa';
 import type { PackageJson } from 'type-fest';
 
-import { getProfilePaths } from './libs/profile';
+import { loadProfile } from './libs/profile';
 import { listRepos } from './libs/repos';
 
 const cargoDependencyPattern = /^kcs-project-pack\s*=.*$/m;
@@ -55,10 +53,8 @@ async function resolveRevision(remoteUrl: string, ref: string) {
 
 let packGitRef: string | undefined;
 if (!options.local) {
-    const envText = await getProfilePaths('development').envPath.readFileIfExists('utf8');
-    if (envText === undefined) throw new Error('profiles/development/.env not found; copy it from .env.example and fill in the values');
-    packGitRef = parseEnv(envText).PACK_GIT_REF;
-    if (!packGitRef) throw new Error('PACK_GIT_REF must be set in profiles/development/.env');
+    packGitRef = (await loadProfile('development')).get('PACK_GIT_REF');
+    if (!packGitRef) throw new Error('PACK_GIT_REF must not be empty in profiles/development/local.ts');
     // pack and pack-rs share the ref, and a commit SHA exists in only one of them.
     if (/^[\da-f]{40}$/i.test(packGitRef)) throw new Error('PACK_GIT_REF must be HEAD, a branch or a tag, not a commit SHA: pack and pack-rs share it');
 } else if (!await packDir.exists() || !await packRsDir.exists()) {

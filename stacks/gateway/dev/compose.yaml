@@ -9,7 +9,7 @@ services:
     container_name: '${PROJECT_NAME:?must be set}-dev-gateway'
     environment:
       # Gateway
-      GATEWAY_EXPOSE_HOST: '${GATEWAY_EXPOSE_HOST:-127.0.0.1}'
+      GATEWAY_EXPOSE_HOST: '${GATEWAY_EXPOSE_HOST:?must be set}'
       GATEWAY_EXPOSE_PORT: '${GATEWAY_EXPOSE_PORT:?must be set}'
 
       # Services; ports of the dev servers on the host.
