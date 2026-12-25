@@ -7,5 +7,5 @@ export const gateway = defineGroup({
         // Unique per project and environment on the same machine.
         GATEWAY_EXPOSE_PORT: 10000,
     }),
-    required: ['ADMIN_FRONTEND_SERVER_NAME'],
+    required: { ADMIN_FRONTEND_SERVER_NAME: { hint: 'domain only, without the scheme' } },
 });

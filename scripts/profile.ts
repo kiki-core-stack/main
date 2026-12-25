@@ -1,4 +1,4 @@
-// Usage: scripts/kit/run.sh scripts/profile.ts generate [NAME...] | render | use NAME
+// Usage: scripts/kit/run.sh scripts/profile.ts init NAME | generate [NAME...] | render | use NAME
 
 import { Command } from '@commander-js/extra-typings';
 import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
@@ -8,6 +8,7 @@ import { getErrorMessage } from '@kikiutils/shared/general';
 import {
     generateProfile,
     getProfilePaths,
+    initProfile,
     listProfiles,
     renderDevelopmentProfile,
 } from './libs/profile';
@@ -15,12 +16,12 @@ import {
 // Read by a plain docker compose run in main, so it needs no --env-file.
 const envLinkPath = kitPaths.projectDir.join('.env');
 
-const program = new Command().description('Generates the .env of the profiles under profiles/ and checks them, renders the development profile into the service repositories and links the profile a machine runs as .env. Never prints values.');
+const program = new Command().description('Manages the profiles under profiles/. Never prints values, except the ones typed into init.');
 
 async function generate(names: string[]) {
     if (!names.length) {
         names = await listProfiles();
-        if (!names.length) throw new Error('No profile found; copy profiles/local.example.ts to profiles/<name>/local.ts and fill in the values');
+        if (!names.length) throw new Error('No profile found; create one with scripts/kit/run.sh scripts/profile.ts init <name>');
     }
 
     const failedNames: string[] = [];
@@ -36,6 +37,12 @@ async function generate(names: string[]) {
 
     if (failedNames.length) throw new Error(`Profiles failed: ${failedNames.join(', ')}; fix the errors above`);
     logger.success('Generated and checked all profiles');
+}
+
+async function init(name: string) {
+    await initProfile(name);
+    await generateProfile(name);
+    logger.success(`Profile ${name} is ready`);
 }
 
 async function use(name: string) {
@@ -55,8 +62,14 @@ async function use(name: string) {
 }
 
 program
+    .command('init')
+    .description('Creates the local.ts of the profile if it is missing, asks for the required values it lacks, adds random values for the generated keys, then runs generate. Values already set stay, so rerun it when a new required key appears.')
+    .argument('<name>', 'directory name under profiles/, also the ENVIRONMENT value: development, production, ...')
+    .action(async (name) => await init(name));
+
+program
     .command('generate')
-    .description('Generates the .env of the named profiles, or of every profile, from their local.ts and checks it; fills in {{ AUTO_GENERATE }} values. Run it after pulling or editing a profile, before a plain docker compose.')
+    .description('Generates the .env of the named profiles, or of every profile, from their local.ts and checks it. Run it after pulling or editing a profile, before a plain docker compose.')
     .argument('[names...]', 'directory names under profiles/')
     .action(async (names) => await generate(names));
 
