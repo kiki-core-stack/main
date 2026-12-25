@@ -1,7 +1,7 @@
 export type ProfileValue = boolean | number | string;
 
 export interface Group<Generated extends string, Required extends string, Defaults extends Record<string, ProfileValue>> {
-    /** Values a profile may override. Annotate the parameter as ProfileContext, otherwise tsc can reject valid hints. */
+    /** Values init copies into local.ts, where a later change of the default does not reach them. Annotate the parameter as ProfileContext, otherwise tsc can reject valid hints. */
     defaults?: (context: ProfileContext) => Defaults;
     /** Required keys scripts/profile.ts init fills in with a random value. */
     generated?: readonly Generated[];

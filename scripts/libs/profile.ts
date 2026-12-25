@@ -146,8 +146,8 @@ function getUnsetKeys({ generated, required }: ResolvedGroup, local: LocalValues
 }
 
 /**
- * Writes the profile's local.ts with every key in the section of its group. Values already set stay, required ones it
- * lacks are asked for or, for the generated keys, random; the other keys show their default as a comment.
+ * Writes the profile's local.ts with every key in the section of its group. Values already set stay; of the ones it
+ * lacks, the required are asked for, the generated random and the others their default.
  */
 export async function initProfile(name: string) {
     const { displayPath, localPath } = getProfilePaths(name);
@@ -315,11 +315,11 @@ function stringifyLocalValues(local: LocalValues, resolvedGroups: ResolvedGroup[
             const hint = group.hints[key];
             const value = local[key] ?? group.defaults[key]!;
             const literal = typeof value === 'string' ? `'${value.replaceAll(/[\\']/g, String.raw`\$&`).replaceAll('\n', String.raw`\n`)}'` : value;
-            return `    ${key in local ? '' : '// '}${key}: ${literal},${hint ? ` // ${hint}` : ''}`;
+            return `    ${key}: ${literal},${hint ? ` // ${hint}` : ''}`;
         }),
     ].join('\n'));
 
-    return `// Rewritten by scripts/profile.ts init, which keeps the values but not your comments. Uncomment a default to override it.
+    return `// Rewritten by scripts/profile.ts init, which keeps the values but not your comments.
 import { defineProfile } from '../define-profile';
 
 export default defineProfile({

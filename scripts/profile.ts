@@ -66,7 +66,7 @@ async function use(name: string) {
 
 program
     .command('init')
-    .description('Writes the local.ts of the profile with every key, the defaults as comments: asks for the required values it lacks, adds random values for the generated keys, then runs generate. Values already set stay, so rerun it to list the keys and defaults a pull changed.')
+    .description('Writes the local.ts of the profile with every key: asks for the required values it lacks, adds random values for the generated keys and the defaults of the others, then runs generate. Values already set stay, even when their default changes; rerun it to add the keys a pull brought.')
     .argument('<name>', 'directory name under profiles/, also the ENVIRONMENT value: development, production, ...')
     .action(async (name) => await init(name));
 
