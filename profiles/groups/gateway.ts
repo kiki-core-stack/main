@@ -1,11 +1,15 @@
 import { defineGroup } from '../define-group';
 
 export const gateway = defineGroup({
+    title: 'Gateway',
+    required: ['ADMIN_FRONTEND_SERVER_NAME'],
     defaults: () => ({
-        // Only the dev gateway reads it.
         GATEWAY_EXPOSE_HOST: '127.0.0.1',
-        // Unique per project and environment on the same machine.
         GATEWAY_EXPOSE_PORT: 10000,
     }),
-    required: { ADMIN_FRONTEND_SERVER_NAME: { hint: 'domain only, without the scheme' } },
+    hints: {
+        ADMIN_FRONTEND_SERVER_NAME: 'domain only, without the scheme',
+        GATEWAY_EXPOSE_HOST: 'development only',
+        GATEWAY_EXPOSE_PORT: 'unique per project and environment on the same machine',
+    },
 });

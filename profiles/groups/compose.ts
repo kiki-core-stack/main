@@ -1,7 +1,9 @@
 import { defineGroup } from '../define-group';
+import type { ProfileContext } from '../define-group';
 
 export const compose = defineGroup({
-    defaults: ({ environment, projectName }) => ({
+    title: 'Compose',
+    defaults: ({ environment, projectName }: ProfileContext) => ({
         DOCKER_IMAGE_TAG: 'latest',
         DOCKER_REGISTRY_HOST: '',
         LOGS_ROOT_PATH: `/data/projects/${projectName}/${environment}/logs`,

@@ -1,29 +1,29 @@
 export type ProfileValue = boolean | number | string;
 
-interface Group<Required extends string, Defaults extends Record<string, ProfileValue>> {
-    /** Values a profile may override. */
+export interface Group<Generated extends string, Required extends string, Defaults extends Record<string, ProfileValue>> {
+    /** Values a profile may override. Annotate the parameter as ProfileContext, otherwise tsc can reject valid hints. */
     defaults?: (context: ProfileContext) => Defaults;
-    /** Keys without a default; every local.ts sets them to a non-empty value, which scripts/profile.ts init fills in. */
-    required?: Record<Required, RequiredKeyOptions>;
+    /** Required keys scripts/profile.ts init fills in with a random value. */
+    generated?: readonly Generated[];
+    /** Shown after the key in local.ts, and when init asks for it. */
+    hints?: Partial<Record<NoInfer<Generated | (keyof Defaults & string) | Required>, string>>;
+    /** Keys without a default, which init asks for; every local.ts sets them to a non-empty value. */
+    required?: readonly Required[];
+    /** Heads the section of the group in local.ts. */
+    title: string;
 }
 
-interface ProfileContext {
+export interface ProfileContext {
     /** The directory name under profiles/. */
     environment: string;
     isDevelopment: boolean;
     projectName: string;
 }
 
-export interface RequiredKeyOptions {
-    /** Filled in with a random value instead of asked for. */
-    generated?: boolean;
-    /** Shown when asked for. */
-    hint?: string;
-}
-
 export function defineGroup<
-    Required extends string = never,
+    const Generated extends string = never,
+    const Required extends string = never,
     Defaults extends Record<string, ProfileValue> = Record<never, never>,
->(group: Group<Required, Defaults>) {
+>(group: Group<Generated, Required, Defaults>) {
     return group;
 }

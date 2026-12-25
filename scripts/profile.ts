@@ -16,7 +16,7 @@ import {
 // Read by a plain docker compose run in main, so it needs no --env-file.
 const envLinkPath = kitPaths.projectDir.join('.env');
 
-const program = new Command().description('Manages the profiles under profiles/. Never prints values, except the ones typed into init.');
+const program = new Command().description('Manages the profiles under profiles/. Prints no secrets, except the ones typed into init.');
 
 async function generate(names: string[]) {
     if (!names.length) {
@@ -36,7 +36,7 @@ async function generate(names: string[]) {
     }
 
     if (failedNames.length) throw new Error(`Profiles failed: ${failedNames.join(', ')}; fix the errors above`);
-    logger.success('Generated and checked all profiles');
+    logger.success('Generated and checked the profiles');
 }
 
 async function init(name: string) {
@@ -46,6 +46,9 @@ async function init(name: string) {
 }
 
 async function use(name: string) {
+    // A plain docker compose run would recreate the production containers with its values, as both share the compose project name.
+    if (name === 'development') throw new Error('The development profile is for dev.sh; use another profile');
+
     await generateProfile(name);
     const target = kitPaths.projectDir.relative(getProfilePaths(name).envPath).value;
     if (await envLinkPath.isSymbolicLink()) {
@@ -63,7 +66,7 @@ async function use(name: string) {
 
 program
     .command('init')
-    .description('Creates the local.ts of the profile if it is missing, asks for the required values it lacks, adds random values for the generated keys, then runs generate. Values already set stay, so rerun it when a new required key appears.')
+    .description('Writes the local.ts of the profile with every key, the defaults as comments: asks for the required values it lacks, adds random values for the generated keys, then runs generate. Values already set stay, so rerun it to list the keys and defaults a pull changed.')
     .argument('<name>', 'directory name under profiles/, also the ENVIRONMENT value: development, production, ...')
     .action(async (name) => await init(name));
 

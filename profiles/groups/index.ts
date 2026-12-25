@@ -7,14 +7,14 @@ import { keys } from './keys';
 import { pack } from './pack';
 import { tuning } from './tuning';
 
-// ENVIRONMENT and PROJECT_NAME come from the profile's directory name and constants.ts.
+// In the order local.ts lists them. ENVIRONMENT and PROJECT_NAME come from the profile's directory name and constants.ts.
 export const groups = [
-    compose,
-    database,
-    devServers,
-    fileStorage,
     gateway,
-    keys,
+    devServers,
+    compose,
     pack,
+    database,
+    fileStorage,
     tuning,
+    keys,
 ] as const;
