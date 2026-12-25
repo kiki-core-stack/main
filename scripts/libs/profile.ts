@@ -1,8 +1,5 @@
-import {
-    randomInt,
-    randomUUID,
-} from 'node:crypto';
 import { sep } from 'node:path';
+import { inspect } from 'node:util';
 
 import * as kitPaths from '@kikiutils/scripts-kit/constants/paths';
 import { logger } from '@kikiutils/scripts-kit/logger';
@@ -10,6 +7,7 @@ import { resolveValue } from '@kikiutils/scripts-kit/prompt';
 import { Path } from '@kikiutils/shared/classes/path';
 import { pick } from 'es-toolkit';
 import { execa } from 'execa';
+import { nanoid } from 'nanoid';
 import {
     objectEntries,
     objectKeys,
@@ -52,9 +50,6 @@ interface LoadError {
     line?: number;
     position?: { line: number };
 }
-
-// Read literally by TypeScript and every env loader inside single quotes; leaves out whitespace, quotes, `#`, `$`, `\` and commas (separators of rotated keys).
-const generatedValueCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!%&()*+-./:;<=>?@[]^_{|}~';
 
 // SSH_AUTH_SOCK serves builds that fetch private dependencies and an ssh:// DOCKER_HOST.
 const passedEnvNames = [
@@ -109,13 +104,6 @@ export async function generateProfile(name: string) {
     };
 }
 
-function generateValue() {
-    return Array.from(
-        { length: randomInt(64, 97) },
-        () => generatedValueCharacters[randomInt(generatedValueCharacters.length)],
-    ).join('');
-}
-
 function getGroupKeys({
     defaults,
     generated,
@@ -158,7 +146,7 @@ export async function initProfile(name: string) {
         for (const key of getUnsetKeys(group, local)) {
             const hint = group.hints[key];
             local[key] = group.generated.includes(key)
-                ? generateValue()
+                ? nanoid(64)
                 : await resolveValue({
                     message: hint ? `${key} (${hint})` : key,
                     validate: (answer) => answer.includes('\'') ? 'Single quotes are not supported.' : undefined,
@@ -221,7 +209,7 @@ async function readLocalValues(name: string, resolvedGroups: ResolvedGroup[]) {
     let local: LocalValues;
     try {
         // The query makes Bun load the file again after initProfile changed it.
-        ({ default: local } = await import(`${localPath.value}?${randomUUID()}`) as { default: typeof local });
+        ({ default: local } = await import(`${localPath.value}?${nanoid()}`) as { default: typeof local });
     } catch (error) {
         const { line, position } = (error as LoadError).errors?.[0] ?? error as LoadError;
         // eslint-disable-next-line preserve-caught-error -- Its message, and the source line Bun prints with it, may hold a secret.
@@ -314,8 +302,7 @@ function stringifyLocalValues(local: LocalValues, resolvedGroups: ResolvedGroup[
         ...getGroupKeys(group).map((key) => {
             const hint = group.hints[key];
             const value = local[key] ?? group.defaults[key]!;
-            const literal = typeof value === 'string' ? `'${value.replaceAll(/[\\']/g, String.raw`\$&`).replaceAll('\n', String.raw`\n`)}'` : value;
-            return `    ${key}: ${literal},${hint ? ` // ${hint}` : ''}`;
+            return `    ${key}: ${inspect(value, { breakLength: Infinity })},${hint ? ` // ${hint}` : ''}`;
         }),
     ].join('\n'));
 
